@@ -15,6 +15,41 @@ function Get-Sha256Hex {
     }
 }
 
+function ConvertTo-DerLengthBytes {
+    param([int]$Length)
+    if ($Length -lt 0x80) {
+        return [byte[]]@([byte]$Length)
+    }
+    $lenBytes = [System.Collections.Generic.List[byte]]::new()
+    $remaining = $Length
+    while ($remaining -gt 0) {
+        $lenBytes.Insert(0, [byte]($remaining -band 0xFF))
+        $remaining = $remaining -shr 8
+    }
+    $result = [System.Collections.Generic.List[byte]]::new()
+    $result.Add([byte](0x80 -bor $lenBytes.Count))
+    $result.AddRange($lenBytes)
+    return $result.ToArray()
+}
+
+function Get-RsaSubjectPublicKeyInfo {
+    param(
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate,
+        [System.Security.Cryptography.RSA]$RsaPublic
+    )
+    if ($PSVersionTable.PSVersion.Major -ge 7) {
+        return $RsaPublic.ExportSubjectPublicKeyInfo()
+    }
+    # RFC 5280 SubjectPublicKeyInfo for RSA (rsaEncryption 1.2.840.113549.1.1.1 + NULL)
+    [byte[]]$algId = @(0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01, 0x05, 0x00)
+    [byte[]]$keyRaw = $Certificate.PublicKey.EncodedKeyValue.RawData
+    [byte[]]$bitStringLen = ConvertTo-DerLengthBytes ($keyRaw.Length + 1)
+    [byte[]]$bitString = [byte[]](@(0x03) + $bitStringLen + @(0x00) + $keyRaw)
+    [byte[]]$body = [byte[]]($algId + $bitString)
+    [byte[]]$seqLen = ConvertTo-DerLengthBytes $body.Length
+    return [byte[]](@(0x30) + $seqLen + $body)
+}
+
 function Get-UpdateSigning {
     param(
         [string[]]$Signers,
@@ -75,7 +110,7 @@ function Get-UpdateSigning {
                 if ($rsaPublic.KeySize -lt 2048) {
                     throw '2048ビット以上の RSA 公開鍵が必要です。'
                 }
-                $publicKey = $rsaPublic.ExportSubjectPublicKeyInfo()
+                $publicKey = Get-RsaSubjectPublicKeyInfo -Certificate $cert -RsaPublic $rsaPublic
                 $keyId = Get-Sha256Hex $publicKey
                 $publicKeys[$keyId] = [Convert]::ToBase64String($publicKey)
             }
@@ -169,25 +204,29 @@ function Write-SignedUpdate {
         }
     }
     else {
-        # Fallback direct RSA-PSS verification on Windows PowerShell 5.1
+        # Fallback direct RSA-PSS verification on Windows PowerShell 5.1 (.NET Framework 4.8)
         $verifiedAny = $false
-        foreach ($proof in $proofs) {
-            $pubB64 = $configuration.publicKeys.$($proof.key)
-            if (-not $pubB64) { continue }
-            $rsa = [Security.Cryptography.RSA]::Create()
+        foreach ($cert in $Signing.Certificates) {
+            $rsaPublic = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($cert)
+            if (-not $rsaPublic) { continue }
             try {
-                $pubBytes = [Convert]::FromBase64String($pubB64)
-                $consumed = 0
-                $rsa.ImportSubjectPublicKeyInfo($pubBytes, [ref]$consumed)
-                if ($rsa.VerifyData($manifest, [Convert]::FromBase64String($proof.signature),
-                    [Security.Cryptography.HashAlgorithmName]::SHA256,
-                    [Security.Cryptography.RSASignaturePadding]::Pss)) {
-                    $verifiedAny = $true
-                    break
+                $spki = Get-RsaSubjectPublicKeyInfo -Certificate $cert -RsaPublic $rsaPublic
+                $keyId = Get-Sha256Hex $spki
+                $expectedB64 = $configuration.publicKeys.$keyId
+                if (-not $expectedB64 -or $expectedB64 -ne [Convert]::ToBase64String($spki)) { continue }
+                foreach ($proof in $proofs) {
+                    if ($proof.key -ne $keyId) { continue }
+                    if ($rsaPublic.VerifyData($manifest, [Convert]::FromBase64String($proof.signature),
+                        [Security.Cryptography.HashAlgorithmName]::SHA256,
+                        [Security.Cryptography.RSASignaturePadding]::Pss)) {
+                        $verifiedAny = $true
+                        break
+                    }
                 }
+                if ($verifiedAny) { break }
             }
             finally {
-                $rsa.Dispose()
+                $rsaPublic.Dispose()
             }
         }
         if (-not $verifiedAny) {
