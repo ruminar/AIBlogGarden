@@ -1,6 +1,7 @@
 <UserControl x:Class="AIBlogGarden.Views.ReferenceAssetsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:infra="clr-namespace:AIBlogGarden.Infrastructure">
     <Grid Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -21,12 +22,14 @@
             </DockPanel>
         </Border>
 
-        <Grid Grid.Row="1">
+        <infra:SplitPanelGrid Grid.Row="1" PanelOnRight="True" PanelWidth="{Binding Settings.PanelWidths.ReferenceAssetDetails}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" MinWidth="355" />
                 <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="360" />
+                <ColumnDefinition Width="360" MinWidth="280" />
             </Grid.ColumnDefinitions>
+
+            <GridSplitter Style="{StaticResource PanelSplitterStyle}" />
 
             <!-- Asset Gallery -->
             <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="12">
@@ -103,6 +106,6 @@
                     </ScrollViewer>
                 </Grid>
             </Border>
-        </Grid>
+        </infra:SplitPanelGrid>
     </Grid>
 </UserControl>

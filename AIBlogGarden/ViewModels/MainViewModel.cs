@@ -36,6 +36,7 @@ public sealed class MainViewModel : ObservableObject
 
     public event EventHandler<PreviewNavigationTarget>? PreviewTargetUpdated;
     public event EventHandler<string>? RequestInsertTextInBodyEditor;
+    public event EventHandler<string>? RequestFindMarkerInNote;
     public Func<string?>? GetSelectedBodyTextFunc { get; set; }
     public Action<string>? ReplaceSelectedBodyTextAction { get; set; }
     public Func<Task>? CheckForUpdatesHandlerAsync { get; set; }
@@ -646,9 +647,20 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SelectedArticle is not null)
             {
-                var text = ArticleMarkdownService.MarkerRegex().Replace(SelectedArticle.BodyMarkdown ?? string.Empty, string.Empty).Trim();
-                Clipboard.SetText(text);
-                StatusMessage = "記事本文（Markdown）をクリップボードにコピーしました。";
+                var plainText = ArticleMarkdownService.BuildNoteBodyMarkdownWithMarkers(SelectedArticle);
+                var htmlFragment = ArticleMarkdownService.BuildNoteClipboardHtml(SelectedArticle);
+                var cfHtmlString = System.Text.Encoding.UTF8.GetString(
+                    ArticleMarkdownService.BuildWindowsCfHtmlBytes(htmlFragment));
+
+                // Use WPF's native TextDataFormat.Html (serialized as UTF-8 CF_HTML by .NET 10 WPF)
+                // plus UnicodeText fallback so note.com pastes blockquotes, bold text, lists, and
+                // {{ILLUSTRATION:id}} markers cleanly without losing content.
+                var dataObject = new DataObject();
+                dataObject.SetText(cfHtmlString, TextDataFormat.Html);
+                dataObject.SetText(plainText, TextDataFormat.UnicodeText);
+                Clipboard.SetDataObject(dataObject, copy: true);
+
+                StatusMessage = "記事本文（挿入位置マーカー付き・note対応書式）をクリップボードにコピーしました。";
             }
         });
 
@@ -1434,7 +1446,18 @@ public sealed class MainViewModel : ObservableObject
 
         Clipboard.SetImage(bmp);
         UpdateCopiedIllustrationCaption(slotVm);
-        StatusMessage = $"イラスト「{slotVm.Title}」をクリップボードにコピーしました（noteエディタで Ctrl+V で貼り付けできます）。";
+        if (slotVm.IsEyecatch)
+        {
+            StatusMessage = $"アイキャッチ画像「{slotVm.Title}」をクリップボードにコピーしました（noteの見出し画像欄へ設定してください）。";
+        }
+        else
+        {
+            if (ActiveSection == AppSection.NotePublish)
+            {
+                RequestFindMarkerInNote?.Invoke(this, slotVm.MarkerToken);
+            }
+            StatusMessage = $"イラスト「{slotVm.Title}」をコピーし、note画面内で {slotVm.MarkerToken} を検索・ハイライトしました。";
+        }
     }
 
     internal void UpdateCopiedIllustrationCaption(IllustrationSlotViewModel? slotVm)
@@ -1502,6 +1525,24 @@ public sealed class MainViewModel : ObservableObject
 
             StatusMessage = result.Summary;
         });
+    }
+
+    public async Task<NotePrePublishCheckResult> CheckNotePrePublishAsync(CoreWebView2 webView)
+    {
+        var result = await BlogPublisher.CheckPrePublishAsync(webView, SelectedArticle);
+        var prefix = !result.BodyRetrieved
+            ? "⚠ [投稿前確認]"
+            : result.HasRemainingMarkers
+                ? $"⚠ [投稿前確認: 残存 {result.RemainingMarkers.Count}件]"
+                : "✅ [投稿前確認: 問題なし]";
+
+        NoteReflectionLogs.Add($"[{DateTime.Now:HH:mm:ss}] {prefix} {result.Summary.Replace("\r\n", " / ").Replace("\n", " / ")}");
+        StatusMessage = !result.BodyRetrieved
+            ? "投稿前確認: note編集画面から本文を取得できませんでした。"
+            : result.HasRemainingMarkers
+                ? $"投稿前確認: イラスト挿入位置マーカーが {result.RemainingMarkers.Count} 件残っています。"
+                : "投稿前確認: 本文中にイラスト挿入位置マーカーの残存はありません。";
+        return result;
     }
 
     // Series Management

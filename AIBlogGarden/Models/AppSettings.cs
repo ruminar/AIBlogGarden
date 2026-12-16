@@ -15,8 +15,26 @@ public enum ImageAiProviderKind
     OfflinePlaceholder
 }
 
+public sealed class PanelWidths
+{
+    public double? ArticleList { get; set; }
+    public double? ArticleEditor { get; set; }
+    public double? IllustrationList { get; set; }
+    public double? IllustrationPreview { get; set; }
+    public double? NoteQuickAssist { get; set; }
+    public double? SeriesList { get; set; }
+    public double? ReferenceAssetDetails { get; set; }
+}
+
 public sealed class AppSettings
 {
+    private PanelWidths _panelWidths = new();
+
+    public PanelWidths PanelWidths
+    {
+        get => _panelWidths;
+        set => _panelWidths = value ?? new();
+    }
     public int SchemaVersion { get; set; } = 2;
 
     [JsonConverter(typeof(JsonStringEnumConverter))]

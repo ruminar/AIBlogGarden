@@ -124,3 +124,18 @@ public sealed class NoteReflectionResult
     public string Summary { get; set; } = string.Empty;
     public List<string> Logs { get; set; } = [];
 }
+
+public sealed record NotePrePublishCheckItem(
+    string SlotId,
+    string MarkerToken,
+    string IllustrationTitle,
+    bool IsRegistered,
+    bool IsEyecatch);
+
+public sealed class NotePrePublishCheckResult
+{
+    public bool BodyRetrieved { get; set; }
+    public List<NotePrePublishCheckItem> RemainingMarkers { get; set; } = [];
+    public bool HasRemainingMarkers => RemainingMarkers.Count > 0;
+    public string Summary { get; set; } = string.Empty;
+}

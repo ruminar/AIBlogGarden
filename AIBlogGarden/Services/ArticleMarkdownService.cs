@@ -13,6 +13,13 @@ public sealed partial class ArticleMarkdownService
         .UseAdvancedExtensions()
         .Build();
 
+    private static readonly MarkdownPipeline NoteClipboardPipeline = new MarkdownPipelineBuilder()
+        .UsePipeTables()
+        .UseEmphasisExtras()
+        .UseAutoLinks()
+        .UseSoftlineBreakAsHardlineBreak()
+        .Build();
+
     private readonly PortablePathService _paths;
 
     public ArticleMarkdownService(PortablePathService paths)
@@ -128,8 +135,257 @@ public sealed partial class ArticleMarkdownService
     }
 
     /// <summary>
-    /// Splits article body into ordered Markdown text segments and resolved illustration image blocks
-    /// for sequential injection into note.com's ProseMirror editor.
+    /// Builds plain-text Markdown for note.com editor reflection/copy while preserving inline illustration
+    /// markers ({{ILLUSTRATION:id}}) as standalone paragraphs and flattening nested blockquote constructs
+    /// (such as lists inside blockquotes) that note.com's ProseMirror schema drops.
+    /// Eyecatch markers are excluded so eyecatch images stay cleanly separated from body marker management.
+    /// </summary>
+    public static string BuildNoteBodyMarkdownWithMarkers(BlogArticle article)
+    {
+        var withMarkers = PrepareNoteMarkdownCore(article);
+        return NormalizeBlockquotesForNote(withMarkers, forHtmlRendering: false);
+    }
+
+    /// <summary>
+    /// Builds clean, note.com ProseMirror-compatible HTML for clipboard (CF_HTML) and paste-event
+    /// reflection. Keeps body {{ILLUSTRATION:id}} markers as standalone paragraphs and flattens nested
+    /// lists/headings inside blockquotes into valid &lt;blockquote&gt;&lt;p&gt;...&lt;br /&gt;...&lt;/p&gt;&lt;/blockquote&gt;
+    /// so note.com never produces empty blockquotes.
+    /// </summary>
+    public static string BuildNoteClipboardHtml(BlogArticle article)
+    {
+        var withMarkers = PrepareNoteMarkdownCore(article);
+        var normalized = NormalizeBlockquotesForNote(withMarkers, forHtmlRendering: true);
+        var html = Markdown.ToHtml(normalized, NoteClipboardPipeline);
+
+        // note.com editor body supports h2 (大見出し) and h3 (小見出し); normalize h1/h4-h6 cleanly
+        html = H1OpenRegex().Replace(html, "<h2>");
+        html = H1CloseRegex().Replace(html, "</h2>");
+        html = H4To6OpenRegex().Replace(html, "<h3>");
+        html = H4To6CloseRegex().Replace(html, "</h3>");
+        return html.Trim();
+    }
+
+    /// <summary>
+    /// Wraps an HTML fragment in a valid Windows CF_HTML UTF-8 byte buffer using exact UTF-8 byte offsets
+    /// (preventing Japanese text truncation or mojibake on Windows Clipboard).
+    /// </summary>
+    public static byte[] BuildWindowsCfHtmlBytes(string htmlFragment)
+    {
+        const string headerTemplate =
+            "Version:0.9\r\n" +
+            "StartHTML:0000000000\r\n" +
+            "EndHTML:0000000000\r\n" +
+            "StartFragment:0000000000\r\n" +
+            "EndFragment:0000000000\r\n";
+
+        const string prefix = "<html>\r\n<head><meta charset=\"utf-8\"></head>\r\n<body>\r\n<!--StartFragment-->";
+        const string suffix = "<!--EndFragment-->\r\n</body>\r\n</html>\r\n";
+
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        int headerLen = utf8.GetByteCount(headerTemplate);
+        byte[] prefixBytes = utf8.GetBytes(prefix);
+        byte[] fragmentBytes = utf8.GetBytes(htmlFragment);
+        byte[] suffixBytes = utf8.GetBytes(suffix);
+
+        int startHtml = headerLen;
+        int startFragment = startHtml + prefixBytes.Length;
+        int endFragment = startFragment + fragmentBytes.Length;
+        int endHtml = endFragment + suffixBytes.Length;
+
+        string header = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "Version:0.9\r\nStartHTML:{0:D10}\r\nEndHTML:{1:D10}\r\nStartFragment:{2:D10}\r\nEndFragment:{3:D10}\r\n",
+            startHtml,
+            endHtml,
+            startFragment,
+            endFragment);
+
+        byte[] headerBytes = utf8.GetBytes(header);
+        var result = new byte[headerBytes.Length + prefixBytes.Length + fragmentBytes.Length + suffixBytes.Length];
+        int offset = 0;
+        Buffer.BlockCopy(headerBytes, 0, result, offset, headerBytes.Length);
+        offset += headerBytes.Length;
+        Buffer.BlockCopy(prefixBytes, 0, result, offset, prefixBytes.Length);
+        offset += prefixBytes.Length;
+        Buffer.BlockCopy(fragmentBytes, 0, result, offset, fragmentBytes.Length);
+        offset += fragmentBytes.Length;
+        Buffer.BlockCopy(suffixBytes, 0, result, offset, suffixBytes.Length);
+        return result;
+    }
+
+    private static string PrepareNoteMarkdownCore(BlogArticle article)
+    {
+        var eyecatchIds = article.Illustrations
+            .Where(s => s.IsEyecatch)
+            .Select(s => s.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var body = (article.BodyMarkdown ?? string.Empty).Replace("\r\n", "\n");
+        var processed = MarkerRegex().Replace(body, match =>
+        {
+            var slotId = match.Groups[1].Value;
+            if (eyecatchIds.Contains(slotId))
+            {
+                return string.Empty;
+            }
+
+            return $"\n\n{BuildMarker(slotId)}\n\n";
+        });
+
+        return CollapseExtraBlankLines(processed);
+    }
+
+    /// <summary>
+    /// note.com's ProseMirror blockquote schema only supports paragraph text and forbids nested
+    /// lists (&lt;ol&gt;/&lt;ul&gt;), headings (&lt;h2&gt;), and nested blockquotes inside &lt;blockquote&gt;.
+    /// When nested lists appear inside a Markdown quote (e.g. "&gt; 1. ..."), note.com drops the
+    /// invalid child nodes and produces an empty blockquote. This normalizer flattens nested
+    /// block constructs inside quote lines while preserving all text and ordering.
+    /// </summary>
+    internal static string NormalizeBlockquotesForNote(string markdown, bool forHtmlRendering)
+    {
+        var lines = markdown.Replace("\r\n", "\n").Split('\n');
+        var output = new List<string>(lines.Length);
+        bool inCodeFence = false;
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
+            {
+                inCodeFence = !inCodeFence;
+                output.Add(line);
+                continue;
+            }
+
+            if (inCodeFence || !IsBlockquoteLine(line))
+            {
+                output.Add(line);
+                continue;
+            }
+
+            // Collect contiguous blockquote lines
+            var quoteLines = new List<string>();
+            while (i < lines.Length && IsBlockquoteLine(lines[i]))
+            {
+                quoteLines.Add(StripAllQuotePrefixes(lines[i]));
+                i++;
+            }
+            i--; // compensate for outer loop increment
+
+            // Trim leading/trailing empty lines inside quote
+            while (quoteLines.Count > 0 && string.IsNullOrWhiteSpace(quoteLines[0]))
+            {
+                quoteLines.RemoveAt(0);
+            }
+            while (quoteLines.Count > 0 && string.IsNullOrWhiteSpace(quoteLines[^1]))
+            {
+                quoteLines.RemoveAt(quoteLines.Count - 1);
+            }
+
+            foreach (var inner in quoteLines)
+            {
+                if (string.IsNullOrWhiteSpace(inner))
+                {
+                    output.Add(">");
+                    continue;
+                }
+
+                output.Add("> " + FlattenBlockSyntaxInsideQuoteLine(inner, forHtmlRendering));
+            }
+        }
+
+        return CollapseExtraBlankLines(string.Join("\n", output));
+    }
+
+    private static bool IsBlockquoteLine(string line) =>
+        line.TrimStart().StartsWith('>');
+
+    private static string StripAllQuotePrefixes(string line)
+    {
+        var current = line.TrimStart();
+        while (current.StartsWith('>'))
+        {
+            current = current[1..];
+            if (current.StartsWith(' '))
+            {
+                current = current[1..];
+            }
+            current = current.TrimStart();
+        }
+        return current;
+    }
+
+    private static string FlattenBlockSyntaxInsideQuoteLine(string innerLine, bool forHtmlRendering)
+    {
+        var trimmed = innerLine.TrimStart();
+
+        // Ordered list inside blockquote: "1. text" -> escaped "1\. text" for Markdig HTML (<p>1. text</p>)
+        // or "1．text" for plain-text paste so note.com does not parse it as an invalid nested <ol>.
+        var orderedMatch = QuoteOrderedListRegex().Match(trimmed);
+        if (orderedMatch.Success)
+        {
+            var num = orderedMatch.Groups[1].Value;
+            var rest = orderedMatch.Groups[2].Value;
+            return forHtmlRendering ? $@"{num}\. {rest}" : $"{num}．{rest}";
+        }
+
+        // Unordered list inside blockquote: "- text" / "* text" / "+ text" -> "・text"
+        var unorderedMatch = QuoteUnorderedListRegex().Match(trimmed);
+        if (unorderedMatch.Success)
+        {
+            return $"・{unorderedMatch.Groups[1].Value}";
+        }
+
+        // Heading inside blockquote: "## Title" -> "**Title**"
+        var headingMatch = QuoteHeadingRegex().Match(trimmed);
+        if (headingMatch.Success)
+        {
+            var title = headingMatch.Groups[1].Value.Trim();
+            return title.StartsWith("**", StringComparison.Ordinal) ? title : $"**{title}**";
+        }
+
+        return innerLine;
+    }
+
+    /// <summary>
+    /// Scans text retrieved from note.com's editor and reports any remaining {{ILLUSTRATION:id}} markers
+    /// along with their matching illustration metadata.
+    /// </summary>
+    public static List<NotePrePublishCheckItem> FindRemainingMarkers(string noteBodyText, BlogArticle? article)
+    {
+        var results = new List<NotePrePublishCheckItem>();
+        if (string.IsNullOrWhiteSpace(noteBodyText))
+        {
+            return results;
+        }
+
+        var slotMap = article?.Illustrations
+            .GroupBy(s => s.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase)
+            ?? new Dictionary<string, IllustrationSlot>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (Match match in MarkerRegex().Matches(noteBodyText))
+        {
+            var slotId = match.Groups[1].Value;
+            var markerToken = match.Value;
+            if (slotMap.TryGetValue(slotId, out var slot))
+            {
+                var title = string.IsNullOrWhiteSpace(slot.Title) ? slot.Id : slot.Title;
+                results.Add(new NotePrePublishCheckItem(slotId, markerToken, title, IsRegistered: true, slot.IsEyecatch));
+            }
+            else
+            {
+                results.Add(new NotePrePublishCheckItem(slotId, markerToken, "(現在の記事に未登録のイラスト)", IsRegistered: false, IsEyecatch: false));
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Splits article body into ordered Markdown text segments and resolved illustration image blocks.
     /// </summary>
     public List<NoteContentBlock> BuildNoteContentBlocks(BlogArticle article)
     {
@@ -556,4 +812,25 @@ public sealed partial class ArticleMarkdownService
 
     [GeneratedRegex(@"\n{3,}")]
     private static partial Regex TripleNewLineRegex();
+
+    [GeneratedRegex(@"^(\d+)\.\s+(.*)$")]
+    private static partial Regex QuoteOrderedListRegex();
+
+    [GeneratedRegex(@"^[-*+]\s+(.*)$")]
+    private static partial Regex QuoteUnorderedListRegex();
+
+    [GeneratedRegex(@"^#{1,6}\s+(.*)$")]
+    private static partial Regex QuoteHeadingRegex();
+
+    [GeneratedRegex(@"<h1\b[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex H1OpenRegex();
+
+    [GeneratedRegex(@"</h1>", RegexOptions.IgnoreCase)]
+    private static partial Regex H1CloseRegex();
+
+    [GeneratedRegex(@"<h[4-6]\b[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex H4To6OpenRegex();
+
+    [GeneratedRegex(@"</h[4-6]>", RegexOptions.IgnoreCase)]
+    private static partial Regex H4To6CloseRegex();
 }

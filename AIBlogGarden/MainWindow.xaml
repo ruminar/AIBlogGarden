@@ -1,6 +1,7 @@
 ﻿<Window x:Class="AIBlogGarden.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:infra="clr-namespace:AIBlogGarden.Infrastructure"
         xmlns:views="clr-namespace:AIBlogGarden.Views"
         Title="AIBlogGarden — AIブログ記事制作・投稿支援"
         Width="1380"
@@ -54,11 +55,14 @@
         </Border>
 
         <!-- Main Area: Left Article Sidebar + Active View -->
-        <Grid Grid.Row="1">
+        <infra:SplitPanelGrid Grid.Row="1" PanelWidth="{Binding Settings.PanelWidths.ArticleList}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="245" MinWidth="200" />
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition Width="*" MinWidth="790" />
             </Grid.ColumnDefinitions>
+
+            <GridSplitter Style="{StaticResource PanelSplitterStyle}" />
 
             <!-- Left Article Explorer Sidebar -->
             <Border Grid.Column="0" Background="{StaticResource SidebarBgBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0" Padding="10">
@@ -100,7 +104,7 @@
             </Border>
 
             <!-- Active Workspace View Stack (keeps WebView2 instances alive across tab switches!) -->
-            <Grid Grid.Column="1">
+            <Grid Grid.Column="2">
                 <views:ArticleEditorView Visibility="{Binding IsEditorActive, Converter={StaticResource BoolToVis}}" />
                 <views:IllustrationsView Visibility="{Binding IsIllustrationsActive, Converter={StaticResource BoolToVis}}" />
                 <views:PreviewView Visibility="{Binding IsPreviewActive, Converter={StaticResource BoolToVis}}" />
@@ -109,7 +113,7 @@
                 <views:ReferenceAssetsView Visibility="{Binding IsAssetsActive, Converter={StaticResource BoolToVis}}" />
                 <views:SettingsView Visibility="{Binding IsSettingsActive, Converter={StaticResource BoolToVis}}" />
             </Grid>
-        </Grid>
+        </infra:SplitPanelGrid>
 
         <!-- Bottom Status Bar -->
         <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,6">

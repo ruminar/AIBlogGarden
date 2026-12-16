@@ -422,6 +422,103 @@ public sealed class CoreWorkflowTests : IDisposable
         Assert.Equal(string.Empty, vm.SelectedCopiedIllustrationCaption);
     }
 
+    [Fact]
+    public void BuildNoteBodyMarkdownWithMarkers_KeepsBodyMarkersAsParagraphs_ExcludesEyecatch_AndPreviewStillRendersImages()
+    {
+        var paths = new PortablePathService(Path.Combine(_rootTempDir, "MarkerNoteTest"));
+        var mdService = new ArticleMarkdownService(paths);
+        var repo = new WorkspaceRepository(paths, mdService);
+
+        var article = new BlogArticle
+        {
+            Title = "マーカー維持テスト",
+            BodyMarkdown = "{{ILLUSTRATION:ill-eye}}\n\n## 第1章\n導入の文章です。{{ILLUSTRATION:ill-01}}続きの文章です。\n\n## 第2章\nまとめです。\n{{ILLUSTRATION:ill-02}}",
+            Illustrations =
+            [
+                new IllustrationSlot { Id = "ill-eye", Order = 1, Title = "アイキャッチ", IsEyecatch = true },
+                new IllustrationSlot { Id = "ill-01", Order = 2, Title = "挿絵1", Caption = "キャプション1", IsEyecatch = false },
+                new IllustrationSlot { Id = "ill-02", Order = 3, Title = "挿絵2", Caption = "キャプション2", IsEyecatch = false }
+            ]
+        };
+        repo.SaveArticle(article);
+
+        var imgSource = Path.Combine(_rootTempDir, "marker_sample.png");
+        File.WriteAllBytes(imgSource, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        repo.ImportLocalImageForSlot(article, article.Illustrations[0], imgSource);
+        repo.ImportLocalImageForSlot(article, article.Illustrations[1], imgSource);
+        repo.ImportLocalImageForSlot(article, article.Illustrations[2], imgSource);
+
+        // 1. Note body keeps body markers as standalone paragraphs and excludes eyecatch marker
+        var noteBody = ArticleMarkdownService.BuildNoteBodyMarkdownWithMarkers(article);
+        Assert.DoesNotContain("{{ILLUSTRATION:ill-eye}}", noteBody);
+        Assert.Contains("\n\n{{ILLUSTRATION:ill-01}}\n\n", noteBody);
+        Assert.EndsWith("\n\n{{ILLUSTRATION:ill-02}}", noteBody);
+
+        // 2. Preview HTML still replaces markers with actual illustrations (and renders eyecatch)
+        var previewHtml = mdService.BuildPreviewHtml(article, null, embedImagesAsDataUri: false);
+        Assert.DoesNotContain("{{ILLUSTRATION:ill-01}}", previewHtml);
+        Assert.DoesNotContain("{{ILLUSTRATION:ill-02}}", previewHtml);
+        Assert.Contains("images/ill-01_v1.png", previewHtml);
+        Assert.Contains("images/ill-02_v1.png", previewHtml);
+        Assert.Contains("images/ill-eye_v1.png", previewHtml);
+
+        // 3. Pre-publish marker detection reports remaining markers with corresponding titles
+        var remaining = ArticleMarkdownService.FindRemainingMarkers(noteBody, article);
+        Assert.Equal(2, remaining.Count);
+        Assert.Equal("ill-01", remaining[0].SlotId);
+        Assert.Equal("挿絵1", remaining[0].IllustrationTitle);
+        Assert.Equal("ill-02", remaining[1].SlotId);
+        Assert.Equal("挿絵2", remaining[1].IllustrationTitle);
+
+        // 4. After markers are replaced manually, 0 remaining markers are reported
+        var cleanedBody = noteBody
+            .Replace("{{ILLUSTRATION:ill-01}}", string.Empty)
+            .Replace("{{ILLUSTRATION:ill-02}}", string.Empty);
+        Assert.Empty(ArticleMarkdownService.FindRemainingMarkers(cleanedBody, article));
+    }
+
+    [Fact]
+    public void BuildNoteClipboardHtml_AndCfHtml_PreserveBlockquoteWithNumberedItemsAndJapaneseOffsets()
+    {
+        var article = new BlogArticle
+        {
+            Title = "模擬決闘",
+            BodyMarkdown = """
+> **星見の魔法学院・模擬決闘の心得**
+> 1. 相手に深い傷を負わせる攻撃魔法は禁止すること
+> 2. 地面に尻餅をつくか、降参を宣言した時点で決着とする
+> 3. 決闘のあとは、お互いの健闘をたたえて仲良くすること
+
+{{ILLUSTRATION:ill-01}}
+""",
+            Illustrations = [new IllustrationSlot { Id = "ill-01", Title = "決闘シーン" }]
+        };
+
+        // Plain text flattens nested ordered list inside quote so note.com text/plain parser won't drop it
+        var plain = ArticleMarkdownService.BuildNoteBodyMarkdownWithMarkers(article);
+        Assert.Contains("> **星見の魔法学院・模擬決闘の心得**", plain);
+        Assert.Contains("> 1．相手に深い傷を負わせる攻撃魔法は禁止すること", plain);
+        Assert.Contains("{{ILLUSTRATION:ill-01}}", plain);
+
+        // HTML renders a clean <blockquote><p>...<br />...</p></blockquote> with NO nested <ol>
+        var html = ArticleMarkdownService.BuildNoteClipboardHtml(article);
+        Assert.Contains("<blockquote>", html);
+        Assert.DoesNotContain("<ol>", html);
+        Assert.Contains("<strong>星見の魔法学院・模擬決闘の心得</strong>", html);
+        Assert.Contains("1. 相手に深い傷を負わせる攻撃魔法は禁止すること", html);
+        Assert.Contains("2. 地面に尻餅をつくか、降参を宣言した時点で決着とする", html);
+        Assert.Contains("3. 決闘のあとは、お互いの健闘をたたえて仲良くすること", html);
+        Assert.Contains("<p>{{ILLUSTRATION:ill-01}}</p>", html);
+
+        // CF_HTML UTF-8 byte offsets must slice out the exact UTF-8 HTML fragment with zero corruption
+        var cfBytes = ArticleMarkdownService.BuildWindowsCfHtmlBytes(html);
+        var cfText = Encoding.UTF8.GetString(cfBytes);
+        int startFrag = int.Parse(System.Text.RegularExpressions.Regex.Match(cfText, @"StartFragment:(\d{10})").Groups[1].Value);
+        int endFrag = int.Parse(System.Text.RegularExpressions.Regex.Match(cfText, @"EndFragment:(\d{10})").Groups[1].Value);
+        var slicedFragment = Encoding.UTF8.GetString(cfBytes, startFrag, endFrag - startFrag);
+        Assert.Equal(html, slicedFragment);
+    }
+
     private sealed class CountingFailHttpHandler : HttpMessageHandler
     {
         public int CallCount { get; private set; }

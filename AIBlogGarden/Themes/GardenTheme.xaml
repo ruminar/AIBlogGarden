@@ -45,6 +45,40 @@
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
     </Style>
 
+    <Style x:Key="PanelSplitterStyle" TargetType="GridSplitter">
+        <Setter Property="Grid.Column" Value="1" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="ResizeDirection" Value="Columns" />
+        <Setter Property="ResizeBehavior" Value="PreviousAndNext" />
+        <Setter Property="Cursor" Value="SizeWE" />
+        <Setter Property="KeyboardIncrement" Value="12" />
+        <Setter Property="ToolTip" Value="左右にドラッグして幅を変更" />
+        <Setter Property="AutomationProperties.Name" Value="左右の領域の幅を変更" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="GridSplitter">
+                    <Border x:Name="HitArea" Background="Transparent">
+                        <Border x:Name="Divider" Width="2" HorizontalAlignment="Center" Background="{StaticResource BorderBrush}" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="HitArea" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                            <Setter TargetName="Divider" Property="Background" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Divider" Property="Background" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="HitArea" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                            <Setter TargetName="Divider" Property="Background" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Card Container -->
     <Style x:Key="CardBorderStyle" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource CardBgBrush}" />

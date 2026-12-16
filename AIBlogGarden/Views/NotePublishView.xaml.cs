@@ -14,7 +14,21 @@ public partial class NotePublishView : UserControl
     public NotePublishView()
     {
         InitializeComponent();
+        DataContextChanged += OnDataContextChanged;
         IsVisibleChanged += OnIsVisibleChanged;
+    }
+
+    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.OldValue is MainViewModel oldVm)
+        {
+            oldVm.RequestFindMarkerInNote -= OnRequestFindMarkerInNote;
+        }
+
+        if (e.NewValue is MainViewModel newVm)
+        {
+            newVm.RequestFindMarkerInNote += OnRequestFindMarkerInNote;
+        }
     }
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -22,6 +36,39 @@ public partial class NotePublishView : UserControl
         if (IsVisible && DataContext is MainViewModel vm)
         {
             _ = EnsureBrowserInitializedAsync(vm);
+        }
+    }
+
+    private async void OnRequestFindMarkerInNote(object? sender, string markerToken)
+    {
+        if (string.IsNullOrWhiteSpace(markerToken) || !_initialized || NoteWebView.CoreWebView2 is null)
+        {
+            return;
+        }
+
+        try
+        {
+            // Use WebView2 standard Find API to search & highlight the marker without relying on
+            // ProseMirror/React internals, without moving the editor caret, deleting the marker,
+            // or altering the clipboard.
+            var find = NoteWebView.CoreWebView2.Find;
+            find.Stop();
+
+            var options = NoteWebView.CoreWebView2.Environment.CreateFindOptions();
+            options.FindTerm = markerToken;
+            options.IsCaseSensitive = true;
+            options.ShouldMatchWord = false;
+            options.ShouldHighlightAllMatches = true;
+            options.SuppressDefaultFindDialog = false;
+
+            await find.StartAsync(options);
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is MainViewModel vm)
+            {
+                vm.StatusMessage = $"イラストはコピー済みです（画面内検索の実行に失敗しました: {ex.Message}）。";
+            }
         }
     }
 
@@ -125,6 +172,36 @@ public partial class NotePublishView : UserControl
         catch (Exception ex)
         {
             MessageBox.Show($"note反映処理でエラーが発生しました:\n{ex.Message}", "note反映エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private async void PrePublishCheck_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (DataContext is not MainViewModel vm) return;
+
+            if (!_initialized || NoteWebView.CoreWebView2 is null)
+            {
+                const string notReadyMsg = "内蔵ブラウザでnoteの記事編集画面が開かれていないため、本文を確認できませんでした。";
+                vm.NoteReflectionLogs.Add($"[{DateTime.Now:HH:mm:ss}] ⚠ [投稿前確認] {notReadyMsg}");
+                vm.StatusMessage = notReadyMsg;
+                MessageBox.Show(notReadyMsg, "投稿前確認", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var result = await vm.CheckNotePrePublishAsync(NoteWebView.CoreWebView2);
+            var icon = !result.BodyRetrieved
+                ? MessageBoxImage.Warning
+                : result.HasRemainingMarkers
+                    ? MessageBoxImage.Warning
+                    : MessageBoxImage.Information;
+
+            MessageBox.Show(result.Summary, "投稿前確認", MessageBoxButton.OK, icon);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"投稿前確認でエラーが発生しました:\n{ex.Message}", "投稿前確認", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

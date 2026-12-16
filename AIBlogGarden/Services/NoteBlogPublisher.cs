@@ -1,4 +1,4 @@
-using System.IO;
+using System.Text;
 using System.Text.Json;
 using AIBlogGarden.Models;
 using Microsoft.Web.WebView2.Core;
@@ -17,24 +17,27 @@ public interface IBlogPublisher
         bool clearExistingBody,
         Action<string>? onProgress = null,
         CancellationToken ct = default);
+
+    Task<NotePrePublishCheckResult> CheckPrePublishAsync(
+        CoreWebView2 webView,
+        BlogArticle? article,
+        CancellationToken ct = default);
 }
 
 /// <summary>
-/// Reflects article title, Markdown body, and generated illustrations into note.com's
-/// React + ProseMirror editor inside WebView2.
-/// Strictly stops after reflecting the draft — publishing is always performed by the human user.
+/// Reflects article title and Markdown body (preserving body {{ILLUSTRATION:id}} markers as
+/// standalone paragraphs while excluding eyecatch markers) into note.com's editor inside WebView2,
+/// and provides read-only pre-publish marker checks.
+/// Strictly never modifies the editor during checks and never performs publishing actions.
 /// </summary>
 public sealed class NoteBlogPublisher : IBlogPublisher
 {
-    private readonly ArticleMarkdownService _markdownService;
-
     public string PlatformId => "note";
     public string DisplayName => "note (note.com)";
     public string DefaultEditorUrl => "https://note.com/notes/new";
 
-    public NoteBlogPublisher(ArticleMarkdownService markdownService)
+    public NoteBlogPublisher(ArticleMarkdownService _)
     {
-        _markdownService = markdownService;
     }
 
     public async Task<NoteReflectionResult> ReflectToEditorAsync(
@@ -67,7 +70,7 @@ public sealed class NoteBlogPublisher : IBlogPublisher
         var check = ParseScriptJson<EditorCheckDto>(editorCheckJson);
         if (check is null || !check.HasEditor)
         {
-            Log("noteの記事編集画面（ProseMirrorエディタ）が検出できませんでした。");
+            Log("noteの記事編集画面（エディタ）が検出できませんでした。");
             return new NoteReflectionResult
             {
                 Success = false,
@@ -103,7 +106,7 @@ public sealed class NoteBlogPublisher : IBlogPublisher
             await Task.Delay(250, ct);
         }
 
-        // 3. Focus ProseMirror & optionally clear existing body
+        // 3. Focus editor & optionally clear existing body
         if (clearExistingBody)
         {
             await webView.ExecuteScriptAsync("""
@@ -120,23 +123,17 @@ public sealed class NoteBlogPublisher : IBlogPublisher
             await Task.Delay(250, ct);
         }
 
-        // 4. Sequentially inject text & illustration blocks
-        var blocks = _markdownService.BuildNoteContentBlocks(article);
-        Log($"反映ブロック数: {blocks.Count}（テキスト {blocks.Count(b => b.Kind == NoteContentBlockKind.MarkdownText)} / イラスト {blocks.Count(b => b.Kind == NoteContentBlockKind.Image)}）");
+        // 4. Reflect body using BOTH note-compatible HTML (prevents empty blockquotes / broken nested lists)
+        //    and normalized plain-text Markdown, preserving body {{ILLUSTRATION:id}} markers as independent paragraphs.
+        var bodyWithMarkers = ArticleMarkdownService.BuildNoteBodyMarkdownWithMarkers(article);
+        var bodyHtmlWithMarkers = ArticleMarkdownService.BuildNoteClipboardHtml(article);
+        var keptMarkers = ArticleMarkdownService.FindRemainingMarkers(bodyWithMarkers, article);
 
-        var textIndex = 0;
-        var imgIndex = 0;
-
-        for (var i = 0; i < blocks.Count; i++)
+        if (!string.IsNullOrWhiteSpace(bodyWithMarkers))
         {
-            ct.ThrowIfCancellationRequested();
-            var block = blocks[i];
-
-            if (block.Kind == NoteContentBlockKind.MarkdownText)
-            {
-                textIndex++;
-                var textPayload = JsonSerializer.Serialize(block.Text);
-                await webView.ExecuteScriptAsync($$"""
+            var textPayload = JsonSerializer.Serialize(bodyWithMarkers);
+            var htmlPayload = JsonSerializer.Serialize(bodyHtmlWithMarkers);
+            await webView.ExecuteScriptAsync($$"""
 (() => {
   const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
   if (!pm) return false;
@@ -149,6 +146,7 @@ public sealed class NoteBlogPublisher : IBlogPublisher
   sel.addRange(range);
 
   const dt = new DataTransfer();
+  dt.setData('text/html', {{htmlPayload}});
   dt.setData('text/plain', {{textPayload}});
   const pasteEvent = new ClipboardEvent('paste', {
     clipboardData: dt,
@@ -159,162 +157,103 @@ public sealed class NoteBlogPublisher : IBlogPublisher
   return true;
 })()
 """);
-                Log($"本文ブロック {textIndex} を反映しました（{block.Text.Length}文字）。");
-                await Task.Delay(350, ct);
-            }
-            else if (block.Kind == NoteContentBlockKind.Image && !string.IsNullOrWhiteSpace(block.AbsoluteImagePath) && File.Exists(block.AbsoluteImagePath))
-            {
-                imgIndex++;
-                var bytes = await File.ReadAllBytesAsync(block.AbsoluteImagePath, ct);
-                var b64 = Convert.ToBase64String(bytes);
-                var fileName = Path.GetFileName(block.AbsoluteImagePath);
-                var mime = ArticleMarkdownService.GetMimeType(block.AbsoluteImagePath);
-
-                var beforeImgCount = await GetProseMirrorImageCountAsync(webView);
-                Log($"イラスト {imgIndex} ({fileName}) を貼り付け中...");
-
-                var b64Json = JsonSerializer.Serialize(b64);
-                var fileNameJson = JsonSerializer.Serialize(fileName);
-                var mimeJson = JsonSerializer.Serialize(mime);
-
-                await webView.ExecuteScriptAsync($$"""
-(() => {
-  const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
-  if (!pm) return false;
-  pm.focus();
-  const sel = window.getSelection();
-  const range = document.createRange();
-  range.selectNodeContents(pm);
-  range.collapse(false);
-  sel.removeAllRanges();
-  sel.addRange(range);
-
-  const binary = atob({{b64Json}});
-  const len = binary.length;
-  const arr = new Uint8Array(len);
-  for (let idx = 0; idx < len; idx++) arr[idx] = binary.charCodeAt(idx);
-  const file = new File([arr], {{fileNameJson}}, { type: {{mimeJson}} });
-
-  const dt = new DataTransfer();
-  dt.items.add(file);
-
-  const pasteEv = new ClipboardEvent('paste', {
-    clipboardData: dt,
-    bubbles: true,
-    cancelable: true
-  });
-  pm.dispatchEvent(pasteEv);
-  return true;
-})()
-""");
-
-                // Wait for ProseMirror to insert and upload the image
-                var uploaded = await WaitForImageIncreaseAsync(webView, beforeImgCount, ct);
-                if (!uploaded)
-                {
-                    // Fallback: try synthetic DragEvent('drop')
-                    await webView.ExecuteScriptAsync($$"""
-(() => {
-  const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
-  if (!pm) return false;
-  const binary = atob({{b64Json}});
-  const arr = new Uint8Array(binary.length);
-  for (let idx = 0; idx < binary.length; idx++) arr[idx] = binary.charCodeAt(idx);
-  const file = new File([arr], {{fileNameJson}}, { type: {{mimeJson}} });
-  const dt = new DataTransfer();
-  dt.items.add(file);
-  pm.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
-  return true;
-})()
-""");
-                    uploaded = await WaitForImageIncreaseAsync(webView, beforeImgCount, ct);
-                }
-
-                Log(uploaded
-                    ? $"イラスト {imgIndex} の挿入を確認しました。"
-                    : $"イラスト {imgIndex} の自動挿入を検出できませんでした（右側パネルの「画像をコピー」から Ctrl+V で貼り付け可能です）。");
-
-                // Insert paragraph break after image so subsequent text starts cleanly below
-                await InsertParagraphBreakAtEndAsync(webView);
-                await Task.Delay(300, ct);
-            }
-
-            // Ensure paragraph separation between consecutive blocks
-            if (i < blocks.Count - 1 && block.Kind == NoteContentBlockKind.MarkdownText)
-            {
-                await InsertParagraphBreakAtEndAsync(webView);
-                await Task.Delay(150, ct);
-            }
+            await Task.Delay(350, ct);
+            Log($"本文を反映しました（{bodyWithMarkers.Length}文字 / 挿入位置マーカー {keptMarkers.Count}件を独立段落として維持）。");
+        }
+        else
+        {
+            Log("反映する本文がありませんでした。");
         }
 
-        Log("反映処理が完了しました。内容を確認のうえ、下書き保存・公開操作はご自身で行ってください。");
+        if (keptMarkers.Count > 0)
+        {
+            Log("右側の各イラストの「コピー」ボタンを押すと、該当マーカーをハイライト検索しつつ画像をコピーできます。");
+        }
+
+        if (article.Illustrations.Any(i => i.IsEyecatch))
+        {
+            Log("アイキャッチ画像は本文マーカーとは分離しています。従来どおりnoteの見出し画像欄へ設定してください。");
+        }
+
+        Log("イラスト差し替え後、「投稿前確認」でマーカーの残存がないか確認のうえ、公開操作はご自身で行ってください。");
         return new NoteReflectionResult
         {
             Success = true,
-            Summary = "noteエディタへの反映が完了しました。内容を確認し、下書き保存または公開操作は人間が行ってください。",
+            Summary = keptMarkers.Count > 0
+                ? $"タイトル・本文（イラスト挿入位置マーカー {keptMarkers.Count}件を含む）をnoteへ反映しました。"
+                : "タイトル・本文をnoteへ反映しました。内容を確認し、公開操作はご自身で行ってください。",
             Logs = logs
         };
     }
 
-    private static async Task InsertParagraphBreakAtEndAsync(CoreWebView2 webView)
+    public async Task<NotePrePublishCheckResult> CheckPrePublishAsync(
+        CoreWebView2 webView,
+        BlogArticle? article,
+        CancellationToken ct = default)
     {
-        await webView.ExecuteScriptAsync("""
-(() => {
-  const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
-  if (!pm) return;
-  pm.focus();
-  const sel = window.getSelection();
-  const range = document.createRange();
-  range.selectNodeContents(pm);
-  range.collapse(false);
-  sel.removeAllRanges();
-  sel.addRange(range);
-  pm.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-})()
-""");
-    }
+        ct.ThrowIfCancellationRequested();
 
-    private static async Task<int> GetProseMirrorImageCountAsync(CoreWebView2 webView)
-    {
-        var json = await webView.ExecuteScriptAsync("""
-(() => {
-  const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
-  return pm ? pm.querySelectorAll('img').length : 0;
-})()
-""");
-        return int.TryParse(json, out var count) ? count : 0;
-    }
-
-    private static async Task<bool> WaitForImageIncreaseAsync(CoreWebView2 webView, int beforeCount, CancellationToken ct)
-    {
-        for (var attempt = 0; attempt < 16; attempt++)
+        try
         {
-            await Task.Delay(450, ct);
-            var json = await webView.ExecuteScriptAsync("""
+            var rawJson = await webView.ExecuteScriptAsync("""
 (() => {
   const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
-  if (!pm) return JSON.stringify({ count: 0, uploading: false });
-  const imgs = Array.from(pm.querySelectorAll('img'));
-  const uploading = imgs.some(img => !img.src || img.src.startsWith('blob:'));
-  return JSON.stringify({ count: imgs.length, uploading });
+  if (!pm) return JSON.stringify({ ok: false, bodyText: '' });
+  return JSON.stringify({ ok: true, bodyText: pm.innerText || pm.textContent || '' });
 })()
 """);
-            var state = ParseScriptJson<ImageStateDto>(json);
-            if (state is not null && state.Count > beforeCount && !state.Uploading)
-            {
-                return true;
-            }
-        }
 
-        var finalCount = await GetProseMirrorImageCountAsync(webView);
-        return finalCount > beforeCount;
+            var dto = ParseScriptJson<EditorBodyDto>(rawJson);
+            if (dto is null || !dto.Ok)
+            {
+                return new NotePrePublishCheckResult
+                {
+                    BodyRetrieved = false,
+                    Summary = "noteの記事編集画面から本文を取得できなかったため、確認できませんでした。noteの記事編集画面を開いた状態で再度お試しください。"
+                };
+            }
+
+            var remaining = ArticleMarkdownService.FindRemainingMarkers(dto.BodyText, article);
+            if (remaining.Count == 0)
+            {
+                return new NotePrePublishCheckResult
+                {
+                    BodyRetrieved = true,
+                    RemainingMarkers = remaining,
+                    Summary = "本文中にイラスト挿入位置マーカーの残存はありません。内容をご確認のうえ、note上で公開・下書き保存操作を行ってください。"
+                };
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"本文中にイラスト挿入位置マーカーが {remaining.Count} 件残っています:");
+            foreach (var item in remaining)
+            {
+                var eyecatchTag = item.IsEyecatch ? " [アイキャッチ]" : string.Empty;
+                sb.AppendLine($"・{item.MarkerToken} : {item.IllustrationTitle}{eyecatchTag}");
+            }
+            sb.Append("該当イラストの「コピー」ボタンで位置をハイライトし、画像へ差し替えてから再度確認してください。");
+
+            return new NotePrePublishCheckResult
+            {
+                BodyRetrieved = true,
+                RemainingMarkers = remaining,
+                Summary = sb.ToString()
+            };
+        }
+        catch (Exception ex)
+        {
+            return new NotePrePublishCheckResult
+            {
+                BodyRetrieved = false,
+                Summary = $"noteの記事編集画面から本文を取得できませんでした: {ex.Message}"
+            };
+        }
     }
 
     private static T? ParseScriptJson<T>(string rawExecuteScriptResult)
     {
         try
         {
-            // ExecuteScriptAsync returns a JSON-encoded string when JS returns JSON.stringify(...)
             var unwrapped = JsonSerializer.Deserialize<string>(rawExecuteScriptResult);
             if (string.IsNullOrWhiteSpace(unwrapped))
             {
@@ -335,9 +274,9 @@ public sealed class NoteBlogPublisher : IBlogPublisher
         public bool HasEditor { get; set; }
     }
 
-    private sealed class ImageStateDto
+    private sealed class EditorBodyDto
     {
-        public int Count { get; set; }
-        public bool Uploading { get; set; }
+        public bool Ok { get; set; }
+        public string BodyText { get; set; } = string.Empty;
     }
 }
