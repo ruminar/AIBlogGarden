@@ -449,8 +449,8 @@ public sealed class MainViewModel : ObservableObject
     public string PortableDataDirectory => Paths.DataDirectory;
     public string CliWorkspaceDirectory => Paths.CliWorkspaceDirectory;
     public string AppVersionDisplay => App.ReleaseProfile?.Test == true
-        ? $"v{App.Version}（更新試験用ビルド）"
-        : $"v{App.Version}";
+        ? $"{App.Version}（更新試験用ビルド）"
+        : App.Version;
 
     public string UpdateProfileStatusText => (App.Installation, App.ReleaseProfile) switch
     {

@@ -9,3 +9,8 @@ dist/
 # Local portable user data & secrets
 data/
 secrets.dat
+*.pfx
+*.p12
+*.key
+*.pem
+*.snk

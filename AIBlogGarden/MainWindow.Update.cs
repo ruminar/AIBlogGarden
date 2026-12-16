@@ -45,13 +45,13 @@ public partial class MainWindow
             var candidate = await updates.CheckAsync(Version.Parse(App.Version), token);
             if (candidate is null)
             {
-                _viewModel.UpdateStatusMessage = $"最新バージョンです (v{App.Version})";
+                _viewModel.UpdateStatusMessage = $"最新バージョンです ({App.Version})";
                 if (!automatic)
                 {
                     await WaitForIdleAsync(token);
                     MessageBox.Show(
                         this,
-                        $"お使いの AIBlogGarden (v{App.Version}) は最新です。",
+                        $"お使いの AIBlogGarden ({App.Version}) は最新です。",
                         "アプリの更新",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
@@ -66,7 +66,7 @@ public partial class MainWindow
 
             approved = MessageBox.Show(
                 this,
-                $"AIBlogGarden の新しいバージョンが公開されています。\n\n現在: v{App.Version}\n最新: v{candidate.Version}{notesSection}\n\n更新をダウンロードして適用しますか？（既存の記事・イラスト・設定・認証情報・WebView2データは保持されます）",
+                $"AIBlogGarden の新しいバージョンが公開されています。\n\n現在: {App.Version}\n最新: {candidate.Version}{notesSection}\n\n更新をダウンロードして適用しますか？（既存の記事・イラスト・設定・認証情報・WebView2データは保持されます）",
                 "アプリの更新",
                 MessageBoxButton.OKCancel,
                 MessageBoxImage.Question,
@@ -74,11 +74,11 @@ public partial class MainWindow
 
             if (!approved)
             {
-                _viewModel.UpdateStatusMessage = $"v{candidate.Version} の更新をスキップしました。";
+                _viewModel.UpdateStatusMessage = $"{candidate.Version} の更新をスキップしました。";
                 return;
             }
 
-            _viewModel.UpdateStatusMessage = $"v{candidate.Version} をダウンロード・署名検証しています...";
+            _viewModel.UpdateStatusMessage = $"{candidate.Version} をダウンロード・署名検証しています...";
             ValidateUpdateDataBoundary(installation);
             await Task.Run(() => updates.StageAsync(candidate, installation, token), token);
 
@@ -96,7 +96,7 @@ public partial class MainWindow
             }
 
             token.ThrowIfCancellationRequested();
-            _viewModel.UpdateStatusMessage = $"v{candidate.Version} を適用するため再起動します...";
+            _viewModel.UpdateStatusMessage = $"{candidate.Version} を適用するため再起動します...";
             App.ExitForUpdate = true;
             Close();
 

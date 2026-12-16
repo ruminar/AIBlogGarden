@@ -9,6 +9,7 @@
     <AssemblyName>AIBlogGarden</AssemblyName>
     <Product>AIBlogGarden</Product>
     <Version>0.1.0</Version>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Description>AIブログ記事制作・イラスト生成・投稿支援ポータブルアプリ</Description>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
