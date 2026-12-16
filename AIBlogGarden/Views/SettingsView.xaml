@@ -204,6 +204,43 @@
                     <TextBox Text="{Binding CliWorkspaceDirectory, Mode=OneWay}" IsReadOnly="True" />
                 </StackPanel>
             </Border>
+
+            <!-- 5. App Auto-Update -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="5. アプリの自動アップデート（署名検証・起動確認・自動復旧）" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock Text="GitHub Releases から最新版の署名済みマニフェスト（RSA-PSS/SHA-256）とZIPを検証したうえで更新します。新バージョンの起動確認に失敗した場合は自動的に旧バージョンへ復旧し、data/ 配下の記事・イラスト・設定・認証情報・WebView2データは保持されます。"
+                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="現在のバージョン: " FontWeight="SemiBold" FontSize="12.5" />
+                                <TextBlock Text="{Binding AppVersionDisplay}" FontWeight="Bold" FontSize="12.5" Foreground="{StaticResource AccentBrush}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding UpdateProfileStatusText}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <CheckBox Content="起動時にアプリの更新を自動でチェックする"
+                              IsChecked="{Binding Settings.CheckUpdatesOnStartup, Mode=TwoWay}"
+                              FontWeight="SemiBold"
+                              Margin="0,0,0,10" />
+
+                    <DockPanel>
+                        <Button DockPanel.Dock="Left"
+                                Content="🔄 今すぐアプリの更新を確認"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding CheckForUpdatesCommand}"
+                                Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding UpdateStatusMessage}"
+                                   FontSize="12"
+                                   Foreground="{StaticResource AccentBrush}"
+                                   VerticalAlignment="Center"
+                                   TextWrapping="Wrap" />
+                    </DockPanel>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

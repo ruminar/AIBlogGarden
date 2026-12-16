@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AIBlogGarden\AIBlogGarden.csproj" />
+    <ProjectReference Include="..\AIBlogGarden.Update\AIBlogGarden.Update.csproj" />
   </ItemGroup>
 
 </Project>

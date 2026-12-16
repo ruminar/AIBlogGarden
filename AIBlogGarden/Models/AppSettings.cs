@@ -82,4 +82,6 @@ public sealed class AppSettings
     public string NoteDraftsUrl { get; set; } = "https://note.com/notes";
 
     public bool AutoExportMarkdownOnSave { get; set; } = true;
+
+    public bool CheckUpdatesOnStartup { get; set; } = true;
 }

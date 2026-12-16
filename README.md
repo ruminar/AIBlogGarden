@@ -1,7 +1,7 @@
 # 🌿 AIBlogGarden
 
 **.NET 10 / WPF** で構築された、AI支援ブログ記事制作・イラスト生成・投稿支援ポータブルデスクトップアプリです。  
-Google AI Pro サブスクリプション枠を利用する **Antigravity CLI（`agy`）** を標準バックエンドとして採用し、ZIPを展開するだけで Windows x64 環境でポータブル実行できます。
+Google AI Pro サブスクリプション枠を利用する **Antigravity CLI（`agy`）** を標準バックエンドとして採用し、署名検証・起動確認・自動復旧付きの **自動アップデート** に対応しています。
 
 ---
 
@@ -19,35 +19,41 @@ Google AI Pro サブスクリプション枠を利用する **Antigravity CLI（
 4. **複数の参考画像・キャラクターシート登録と再利用**
    - キャラクターシート、背景、画風見本などの参考画像をアプリ内ライブラリへ登録し、作画時に複数枚チェックして Nano Banana へ渡せます。
 5. **本文＋イラスト統合プレビュー＆アプリ不要のローカル保存**
-   - 内蔵 WebView2 で note 風の完成プレビューを確認できます。
+   - 内蔵 WebView2（仮想ホストマッピング方式・サイズ制限なし）で note 風の完成プレビューを確認できます。
    - 保存時に標準 Markdown（`article.md`、画像は `![caption](images/...)` リンク）と単体HTML（`preview.html`）を自動出力するため、アプリがなくても記事と画像をそのまま活用できます。
 6. **note.com 編集画面への反映支援（公開は人間が実施）**
    - 内蔵ブラウザ（ログイン状態もポータブル保存）で note.com の記事編集画面を開き、ボタン1つでタイトル・本文・イラストを自動反映します。
    - **公開・下書き保存ボタンの自動押下は行いません**。最終確認と公開操作は人間が行います。
-   - 手動貼り付け用の「タイトルコピー」「本文コピー」「イラスト画像クリップボードコピー」補助も備えています。
 7. **連載記事対応（世界観・キャラクター・過去記事の引き継ぎ）**
    - 連載プロジェクトごとに「世界観・舞台設定」「文体・イラスト共通テイスト」「登場キャラクター設定」「連載共通の参考画像」を管理できます。
-   - 新しい話を執筆する際、これらと過去記事のあらすじ・重要イベントが自動的にAIへ引き継がれます。
 8. **厳格なサブスクリプション枠保護 & 専用CLI作業領域**
-   - **無断で従量課金APIへ切り替えません**: Antigravity CLI 選択時に未ログイン・クォータ上限・エラーが発生してもエラーとして停止し、従量課金APIキーへの自動フォールバックは一切行いません。また、`agy` 実行時は子プロセス環境から `GEMINI_API_KEY` / `GOOGLE_API_KEY` / `NANOBANANA_API_KEY` を除外してサブスクリプション認証のみを利用します。
-   - **専用CLI作業領域**: `agy` の作業ディレクトリは常にアプリ配下の専用フォルダ（`data/cli-workspace/<job>/`）に限定されます。テキスト執筆時は `--sandbox` およびセッション限定設定（`allowNonWorkspaceAccess: false`）で厳格に隔離されます。
-   - 従量課金APIを明示的に選択した場合のAPIキーは **Windows DPAPI（CurrentUserスコープ）** で暗号化し `data/config/secrets.dat` に保管します。
+   - **無断で従量課金APIへ切り替えません**。未ログイン・クォータ上限・エラー時もエラー停止し、子プロセス環境からAPIキー環境変数を除外します。
+   - `agy` の作業ディレクトリは常に `data/cli-workspace/<job>/` に限定されます。
+9. **署名検証・起動確認・自動復旧付きの自動アップデート**
+   - GitHub Releases から最新版の署名済みマニフェスト（RSA-PSS/SHA-256）とポータブルZIPを取得・検証して安全に更新します。
+   - 起動確認（読み取り専用 `--probe`）や起動窓口差し替えに失敗した場合は自動的に旧バージョンへ復旧します。
+   - 更新対象は `app/versions/<version>/` および起動窓口 `AIBlogGarden.exe` に限定され、**`data/` 配下の記事・イラスト・設定・認証情報・WebView2ユーザーデータは一切消失しません**。
 
 ---
 
 ## ポータブルディレクトリ構成
 
-すべてのデータはアプリの配置フォルダ配下（`data/`）に相対パスで保存されます。フォルダごと移動・リネームしてもそのまま利用できます。
+すべてのユーザーデータはトップフォルダ直下の `data/` 配下に相対パスで保存されます。フォルダごと移動・リネームしてもそのまま利用できます。
 
 ```text
-AIBlogGarden/
-├── AIBlogGarden.exe
-├── ... (アプリ依存DLL一式 / .NETランタイム非同梱)
-└── data/
+<展開先フォルダ>/
+├── AIBlogGarden.exe              # 単一ファイル起動窓口（ランチャー / .NETランタイム非同梱）
+├── README.md
+├── LICENSE
+├── app/
+│   ├── versions/
+│   │   └── <version>/            # 版ごとのWPFアプリ本体・依存DLL・.package-files.json
+│   └── update/                   # 更新状態 (installation.json)・一時作業領域・previous-launcher.exe
+└── data/                         # ユーザーデータ領域（アップデートで一切上書き・削除されない）
     ├── config/
-    │   ├── settings.json         # アプリ設定（秘密情報は含まない）
+    │   ├── settings.json         # アプリ設定（自動更新確認のON/OFF含む、秘密情報は含まない）
     │   └── secrets.dat           # DPAPI暗号化済みの認証情報（従量API利用時のみ生成）
-    ├── cli-workspace/            # Antigravity CLI (agy) 専用の隔離作業領域（ジョブ終了後に自動掃除）
+    ├── cli-workspace/            # Antigravity CLI (agy) 専用の隔離作業領域
     ├── assets/
     │   ├── assets.json           # 参考画像・キャラクターシートのメタデータ
     │   └── images/               # 登録された参考画像ファイル
@@ -60,12 +66,27 @@ AIBlogGarden/
     │       ├── article.md        # 単体利用可能な標準Markdown原稿
     │       ├── preview.html      # 単体利用可能なHTMLプレビュー
     │       └── images/           # 生成・差し替えイラスト
+    ├── logs/                     # エラーログ (crash.log)
     └── webview2/                 # 内蔵ブラウザのポータブルプロファイル（noteログイン維持）
 ```
 
+> 起動時は必ずトップフォルダ直下の `AIBlogGarden.exe` を実行してください（`app/versions/<version>/AIBlogGarden.exe` は直接起動しません）。
+
 ---
 
-## Antigravity CLI (`agy`) のセットアップ・呼び出し仕様
+## アプリの自動アップデートと復旧
+
+- **更新確認の設定**: 署名付きポータブル版では起動時に GitHub Releases（`ruminar/AIBlogGarden` の最新安定リリース）を自動確認します。**「⚙ 設定」→「5. アプリの自動アップデート」** で起動時確認のON/OFF切替および **「🔄 今すぐアプリの更新を確認」** による手動確認ができます。
+- **更新の安全性**:
+  1. `update-manifest.json` の **RSA-PSS / SHA-256 署名** を組み込み公開鍵で検証してからZIPをダウンロードします（ZIPサイズ・SHA-256・リダイレクト先URL・ZIP内パス安全性・ユーザーデータ混入も検証）。
+  2. 新版を `app/versions/<新バージョン>/` へ展開し、読み取り専用 `--probe` モードで起動確認（`data/` への書き込み一切なし）を行います。
+  3. 起動窓口 `AIBlogGarden.exe` に変更がある場合のみバックアップ付きで原子的に差し替え、`--verify-entry` で旧版・新版両方の起動可否を検証します。
+  4. 失敗時は起動窓口と `installation.json` を旧版へ自動復旧し、旧版を起動します。正常更新後も直前バージョンと `app/update/previous-launcher.exe` を復旧用として保持します。
+- **手動復旧手順**: 電源断などで起動窓口の差し替えが中断し、トップの `AIBlogGarden.exe` が起動できなくなった場合は、プロセス終了後に `app/update/previous-launcher.exe`（または `app/update/stage-*/launcher-backup.exe`）をトップフォルダの `AIBlogGarden.exe` へ復元してください。復旧時も `data/` はそのまま保持してください。
+
+---
+
+## Antigravity CLI (`agy`) のセットアップ
 
 Google AI Pro サブスクリプション枠を利用するため、**Antigravity CLI（`agy`）** を使用します。
 
@@ -73,7 +94,6 @@ Google AI Pro サブスクリプション枠を利用するため、**Antigravit
    ```powershell
    irm https://antigravity.google/cli/install.ps1 | iex
    ```
-   既定の配置先 `%LOCALAPPDATA%\agy\bin\agy.exe` および `PATH` からアプリが自動検出します。
 2. **Google AI Pro アカウントでログイン**
    ```powershell
    agy login
@@ -81,30 +101,20 @@ Google AI Pro サブスクリプション枠を利用するため、**Antigravit
    agy usage
    ```
 3. **アプリ内での接続・クォータ診断**
-   - AIBlogGarden を起動し、右上の **「⚙ 設定」** → **「🔍 Antigravity CLI 接続・ログイン・クォータ診断」** をクリックすると、`agy --version` / `agy login --status` / `agy usage` / `agy models` を一括確認できます。
-4. **非対話型（ヘッドレス）実行の仕組み**
-   - テキスト執筆・リライト・イラスト提案・あらすじ抽出:  
-     `agy --input-format stream-json --output-format stream-json --disable-slash-commands --print-timeout <秒>s --json-schema <スキーマ> --settings <隔離設定> --sandbox`  
-     UTF-8（BOMなし）の NDJSON `{"event":"user","message":{"content":"..."}}` を標準入力から送信し、終端 `result` イベントの `structured_output` / `response` を解析します。
-   - Nano Banana 画像生成（複数参考画像対応）:  
-     専用ジョブフォルダ（`data/cli-workspace/nanobanana_<id>/refs/`）へ選択済みの参考画像一式を配置し、`agy` の内蔵 `image-generator` サブエージェント / `generate_image`（Nano Banana）でイラストを生成して記事の `images/` フォルダへ保存します。
+   - **「⚙ 設定」** → **「🔍 Antigravity CLI 接続・ログイン・クォータ診断」** からバージョン・ログイン状態・残りクォータを確認できます。
 
 ---
 
 ## 動作環境
 
 - **OS**: Windows 10 / 11 (x64)
-- **.NET ランタイム**: **.NET 10 Desktop Runtime (x64)** が必要です（Framework-dependent 方式のため配布ZIPにランタイムは同梱しません）
+- **.NET ランタイム**: **.NET 10 Windows Desktop Runtime (x64)** が必要です（Framework-dependent 方式のため配布ZIPにランタイムは同梱しません）
 - **WebView2 Runtime**: Windows 11 は標準搭載（Windows 10 で未導入の場合は Microsoft Edge WebView2 ランタイムが必要）
 - **Antigravity CLI (`agy`)**: Google AI Pro サブスクリプション枠でのAI執筆・Nano Banana生成に必要
 
 ---
 
-## ビルドおよび配布用ZIPの作成手順
-
-### 開発環境要件
-- .NET 10 SDK（または .NET 10 ターゲットをビルド可能な .NET SDK）
-- Windows x64 環境
+## ビルド・専用署名鍵の作成・配布ZIPの作成手順
 
 ### 1. 開発ビルド・テスト実行
 ```powershell
@@ -112,28 +122,40 @@ dotnet test AIBlogGarden.Tests/AIBlogGarden.Tests.csproj
 dotnet run --project AIBlogGarden/AIBlogGarden.csproj
 ```
 
-### 2. ポータブル配布用ZIPの自動作成（Framework-dependent / Windows x64）
-同梱の PowerShell スクリプトを実行すると、テスト実行 → Framework-dependent（ランタイム非同梱）`win-x64` パブリッシュ → 不要な開発用 `data/` 除外 → ZIP化・SHA256生成まで一括で行います。
+### 2. ローカルポータブルZIPビルド（未署名・Framework-dependent）
+```powershell
+.\build.ps1
+```
+- `dist\AIBlogGarden-<version>-win-x64.zip`（Framework-dependent / ランタイム非同梱）
+- `dist\AIBlogGarden-<version>-win-x64-portable\`（既存の `data/` を保持したままバイナリのみ更新）
+
+### 3. AIBlogGarden 専用署名鍵の作成（初回のみ）
+他アプリの秘密鍵は流用せず、AIBlogGarden 専用の RSA-3072 証明書を Windows 証明書ストア（`CurrentUser\My`）へ作成します。秘密鍵や PFX はリポジトリに含めないでください。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\build-portable.ps1
+# 正式リリース用（オフライン復旧用にリポジトリ外へ暗号化PFXを控える場合）
+$pw = Read-Host -AsSecureString "PFXバックアップ用パスワード"
+.\scripts\new-signing-cert.ps1 -BackupPfxPath "D:\SecureBackup\AIBlogGarden-ReleaseSigning.pfx" -BackupPfxPassword $pw
+
+# 更新試験用（正式用とは別鍵で作成）
+.\scripts\new-signing-cert.ps1 -Test
 ```
 
-生成物：
-- `dist\AIBlogGarden-1.0.0-win-x64-portable\`（展開済みポータブルフォルダ）
-- `dist\AIBlogGarden-1.0.0-win-x64-portable.zip`（配布用ZIPアーカイブ・約1MB）
-- `dist\AIBlogGarden-1.0.0-win-x64-portable.zip.sha256.txt`（SHA256チェックサム）
-
-### 3. 手動で `dotnet publish` する場合
+### 4. 署名付き正式リリース / 更新試験ビルド
 ```powershell
-dotnet publish AIBlogGarden/AIBlogGarden.csproj `
-  -c Release `
-  -r win-x64 `
-  --self-contained false `
-  -p:PublishSingleFile=false `
-  -p:DebugType=none `
-  -o dist/AIBlogGarden-win-x64-portable
+# 正式リリースビルド（dist/release/<version>/ に ZIP・update-manifest.json・update-signatures.json を出力）
+.\build.ps1 -Distribution Release -SigningCertificate <AIBlogGarden正式証明書のサムプリント>
+
+# 鍵ローテーション時（旧鍵・新鍵の両方で署名、または次期公開鍵のみ事前登録）
+.\build.ps1 -Distribution Release -SigningCertificate <旧サムプリント>,<新サムプリント>
+.\build.ps1 -Distribution Release -SigningCertificate <現行サムプリント> -TrustedCertificate <次期サムプリント>
+
+# 更新試験ビルド（公式とは別の試験用GitHubリポジトリを指定）
+.\build.ps1 -Distribution Test -TestRepository <owner/test-repo> -TestVersion 0.0.0 -SigningCertificate <試験用サムプリント>
+.\build.ps1 -Distribution Test -TestRepository <owner/test-repo> -TestVersion 0.1.0 -SigningCertificate <試験用サムプリント>
 ```
+
+GitHub Releases 公開時は、`AIBlogGarden-<version>-win-x64.zip`、`update-manifest.json`、`update-signatures.json` の 3 点を同じリリースへ添付して公開してください。
 
 ---
 

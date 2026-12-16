@@ -26,7 +26,7 @@ public sealed partial class PortablePathService
     public string SecretsFilePath => Path.Combine(ConfigDirectory, "secrets.dat");
     public string AssetsIndexFilePath => Path.Combine(AssetsDirectory, "assets.json");
 
-    public PortablePathService(string? appBaseDirectory = null)
+    public PortablePathService(string? appBaseDirectory = null, bool readOnly = false)
     {
         AppBaseDirectory = Path.GetFullPath(
             string.IsNullOrWhiteSpace(appBaseDirectory)
@@ -44,7 +44,10 @@ public sealed partial class PortablePathService
         TempDirectory = Path.Combine(DataDirectory, "temp");
         CliWorkspaceDirectory = Path.Combine(DataDirectory, "cli-workspace");
 
-        EnsureDirectories();
+        if (!readOnly)
+        {
+            EnsureDirectories();
+        }
     }
 
     public void EnsureDirectories()

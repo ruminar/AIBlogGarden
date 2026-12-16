@@ -14,6 +14,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\AIBlogGarden.Update\AIBlogGarden.Update.csproj" />
+    <EmbeddedResource Include="$(UpdateProfileFile)" LogicalName="AIBlogGarden.UpdateProfile.json" Condition="'$(UpdateProfileFile)' != ''" />
     <InternalsVisibleTo Include="AIBlogGarden.Tests" />
   </ItemGroup>
 

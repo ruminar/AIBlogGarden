@@ -38,6 +38,8 @@ public sealed class MainViewModel : ObservableObject
     public event EventHandler<string>? RequestInsertTextInBodyEditor;
     public Func<string?>? GetSelectedBodyTextFunc { get; set; }
     public Action<string>? ReplaceSelectedBodyTextAction { get; set; }
+    public Func<Task>? CheckForUpdatesHandlerAsync { get; set; }
+    public bool IsReadOnlyProbe { get; }
 
     private AppSection _activeSection = AppSection.Editor;
     public AppSection ActiveSection
@@ -445,6 +447,37 @@ public sealed class MainViewModel : ObservableObject
 
     public string PortableDataDirectory => Paths.DataDirectory;
     public string CliWorkspaceDirectory => Paths.CliWorkspaceDirectory;
+    public string AppVersionDisplay => App.ReleaseProfile?.Test == true
+        ? $"v{App.Version}（更新試験用ビルド）"
+        : $"v{App.Version}";
+
+    public string UpdateProfileStatusText => (App.Installation, App.ReleaseProfile) switch
+    {
+        (not null, { Test: true } p) => $"更新試験用ポータブル構成（リポジトリ: {p.Repository} / 公開鍵 {p.PublicKeys.Count}件）",
+        (not null, { } p) => $"署名付きポータブル構成（リポジトリ: {p.Repository} / 公開鍵 {p.PublicKeys.Count}件）",
+        (not null, null) => "未署名ローカルポータブル構成（自動更新には署名付き配布版が必要です）",
+        _ => "開発実行モード（自動更新はポータブル版の AIBlogGarden.exe から起動した場合に有効です）"
+    };
+
+    private string _updateStatusMessage = string.Empty;
+    public string UpdateStatusMessage
+    {
+        get => _updateStatusMessage;
+        set => SetProperty(ref _updateStatusMessage, value);
+    }
+
+    private bool _isCheckingUpdate;
+    public bool IsCheckingUpdate
+    {
+        get => _isCheckingUpdate;
+        set
+        {
+            if (SetProperty(ref _isCheckingUpdate, value))
+            {
+                RelayCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
 
     private string _cliDiagnosticMessage = "「Antigravity CLI 接続・ログイン・クォータ診断」を押すと agy の検出・ログイン状態・Google AI Pro クォータ残量を確認します。";
     public string CliDiagnosticMessage
@@ -532,14 +565,16 @@ public sealed class MainViewModel : ObservableObject
     public ICommand SaveSettingsCommand { get; }
     public ICommand DiagnoseCliCommand { get; }
     public ICommand OpenDataFolderCommand { get; }
+    public ICommand CheckForUpdatesCommand { get; }
 
     public MainViewModel()
-        : this(new PortablePathService())
+        : this(new PortablePathService(), readOnlyProbe: false)
     {
     }
 
-    public MainViewModel(PortablePathService paths)
+    public MainViewModel(PortablePathService paths, bool readOnlyProbe = false)
     {
+        IsReadOnlyProbe = readOnlyProbe;
         Paths = paths;
         SecretStore = new DpapiSecretStore(paths.SecretsFilePath);
         MarkdownService = new ArticleMarkdownService(paths);
@@ -549,7 +584,7 @@ public sealed class MainViewModel : ObservableObject
         NanoBananaService = new NanoBananaImageService(paths, CliRunner, SecretStore);
         BlogPublisher = new NoteBlogPublisher(MarkdownService);
 
-        Settings = Repository.LoadSettings();
+        Settings = Repository.LoadSettings(readOnly: readOnlyProbe);
         NoteBrowserUrl = Settings.NoteNewArticleUrl;
 
         NavigateCommand = new RelayCommand(p =>
@@ -623,6 +658,16 @@ public sealed class MainViewModel : ObservableObject
         SaveSettingsCommand = new RelayCommand(SaveSettings);
         DiagnoseCliCommand = new AsyncRelayCommand(DiagnoseCliAsync, () => !IsBusy, HandleError);
         OpenDataFolderCommand = new RelayCommand(() => OpenFolderInExplorer(Paths.DataDirectory));
+        CheckForUpdatesCommand = new AsyncRelayCommand(
+            async () =>
+            {
+                if (CheckForUpdatesHandlerAsync is not null)
+                {
+                    await CheckForUpdatesHandlerAsync();
+                }
+            },
+            () => !IsBusy && !IsCheckingUpdate && !IsReadOnlyProbe,
+            HandleError);
 
         LoadWorkspace();
     }
@@ -636,13 +681,13 @@ public sealed class MainViewModel : ObservableObject
         }
 
         SeriesList.Clear();
-        foreach (var s in Repository.LoadAllSeries())
+        foreach (var s in Repository.LoadAllSeries(readOnly: IsReadOnlyProbe))
         {
             SeriesList.Add(s);
         }
 
         AllArticles.Clear();
-        foreach (var a in Repository.LoadAllArticles())
+        foreach (var a in Repository.LoadAllArticles(readOnly: IsReadOnlyProbe))
         {
             AllArticles.Add(a);
         }
@@ -652,7 +697,10 @@ public sealed class MainViewModel : ObservableObject
 
         if (AllArticles.Count == 0)
         {
-            CreateNewArticle();
+            if (!IsReadOnlyProbe)
+            {
+                CreateNewArticle();
+            }
         }
         else
         {
@@ -850,7 +898,7 @@ public sealed class MainViewModel : ObservableObject
 
     public void SaveCurrentArticle(bool showStatus = true)
     {
-        if (SelectedArticle is null)
+        if (IsReadOnlyProbe || SelectedArticle is null)
         {
             return;
         }

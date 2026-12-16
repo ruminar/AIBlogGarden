@@ -27,13 +27,23 @@ public sealed class WorkspaceRepository
         _markdownService = markdownService;
     }
 
-    public AppSettings LoadSettings()
+    public AppSettings LoadSettings(bool readOnly = false)
     {
         if (!File.Exists(_paths.SettingsFilePath))
         {
             var defaults = new AppSettings();
-            SaveSettings(defaults);
+            if (!readOnly)
+            {
+                SaveSettings(defaults);
+            }
             return defaults;
+        }
+
+        if (readOnly)
+        {
+            var raw = File.ReadAllText(_paths.SettingsFilePath);
+            return JsonSerializer.Deserialize<AppSettings>(raw, JsonOptions)
+                   ?? throw new InvalidDataException("設定ファイル (settings.json) の形式が不正です。");
         }
 
         try
@@ -138,9 +148,16 @@ public sealed class WorkspaceRepository
         }
     }
 
-    public List<SeriesProject> LoadAllSeries()
+    public List<SeriesProject> LoadAllSeries(bool readOnly = false)
     {
-        _paths.EnsureDirectories();
+        if (!readOnly)
+        {
+            _paths.EnsureDirectories();
+        }
+        if (!Directory.Exists(_paths.SeriesDirectory))
+        {
+            return [];
+        }
         var result = new List<SeriesProject>();
 
         foreach (var dir in Directory.GetDirectories(_paths.SeriesDirectory))
@@ -203,9 +220,16 @@ public sealed class WorkspaceRepository
         }
     }
 
-    public List<BlogArticle> LoadAllArticles()
+    public List<BlogArticle> LoadAllArticles(bool readOnly = false)
     {
-        _paths.EnsureDirectories();
+        if (!readOnly)
+        {
+            _paths.EnsureDirectories();
+        }
+        if (!Directory.Exists(_paths.ArticlesDirectory))
+        {
+            return [];
+        }
         var result = new List<BlogArticle>();
 
         foreach (var dir in Directory.GetDirectories(_paths.ArticlesDirectory))

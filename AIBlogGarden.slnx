@@ -1,4 +1,7 @@
 <Solution>
   <Project Path="AIBlogGarden/AIBlogGarden.csproj" />
+  <Project Path="AIBlogGarden.Update/AIBlogGarden.Update.csproj" />
+  <Project Path="AIBlogGarden.Launcher/AIBlogGarden.Launcher.csproj" />
   <Project Path="AIBlogGarden.Tests/AIBlogGarden.Tests.csproj" />
+  <Project Path="AIBlogGarden.Update.Tests/AIBlogGarden.Update.Tests.csproj" />
 </Solution>

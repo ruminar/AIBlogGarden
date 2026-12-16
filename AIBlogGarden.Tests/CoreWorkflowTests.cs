@@ -373,6 +373,26 @@ public sealed class CoreWorkflowTests : IDisposable
         Assert.StartsWith("images/", result.RelativeImagePath);
     }
 
+    [Fact]
+    public void ReadOnlyProbeMode_NeverWritesData_AndDetectsCorruptSettings()
+    {
+        var probeRoot = Path.Combine(_rootTempDir, "probe-readonly");
+        Directory.CreateDirectory(probeRoot);
+
+        // Fresh folder in readOnly probe mode must not create data/
+        var paths = new PortablePathService(probeRoot, readOnly: true);
+        var repo = new WorkspaceRepository(paths, new ArticleMarkdownService(paths));
+        _ = repo.LoadSettings(readOnly: true);
+        _ = repo.LoadAllSeries(readOnly: true);
+        _ = repo.LoadAllArticles(readOnly: true);
+        Assert.False(Directory.Exists(paths.DataDirectory));
+
+        // Corrupt settings.json must throw in readOnly probe mode so updater aborts & rolls back
+        Directory.CreateDirectory(paths.ConfigDirectory);
+        File.WriteAllText(paths.SettingsFilePath, "{invalid-json");
+        Assert.ThrowsAny<Exception>(() => repo.LoadSettings(readOnly: true));
+    }
+
     private sealed class CountingFailHttpHandler : HttpMessageHandler
     {
         public int CallCount { get; private set; }
