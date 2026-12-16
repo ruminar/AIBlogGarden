@@ -240,6 +240,62 @@ public sealed class AutoUpdateTests : IDisposable
         Assert.Equal(expectedHashes, userFiles.Select(UpdatePackage.HashFile).ToArray());
     }
 
+    [Fact]
+    public async Task VersionComparison_AndManifest_AreConsistentForZeroMajorReleases()
+    {
+        Assert.Equal("0.1.0", UpdatePackage.CurrentVersion(typeof(UpdatePackage).Assembly));
+        Assert.Equal("0.1.0", UpdatePackage.CurrentVersion(typeof(InstallationUpdater).Assembly));
+        Assert.Equal(new Version(0, 1, 0), UpdatePackage.ParseVersion("0.1.0"));
+
+        using var rsa = RSA.Create(2048);
+        var pub = Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo());
+        var profile = new UpdateProfile(
+            "ruminar/AIBlogGarden",
+            "AIBlogGarden",
+            Test: false,
+            new Dictionary<string, string> { ["release-key"] = pub });
+
+        Assert.Equal("AIBlogGarden-0.1.0-win-x64.zip", profile.AssetName("0.1.0"));
+        Assert.Equal("AIBlogGarden-0.2.0-win-x64.zip", profile.AssetName("0.2.0"));
+
+        const string nextVersion = "0.2.0";
+        byte[] zipBytes = CreateValidUpdateZipBytes(nextVersion);
+        var manifest = new UpdateManifest(
+            "AIBlogGarden",
+            profile.Repository,
+            nextVersion,
+            "win-x64",
+            profile.AssetName(nextVersion),
+            zipBytes.Length,
+            Convert.ToHexString(SHA256.HashData(zipBytes)).ToLowerInvariant());
+        byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, UpdatePackage.Json);
+        byte[] sigBytes = JsonSerializer.SerializeToUtf8Bytes(
+            new[] { new UpdateSignature("release-key", Convert.ToBase64String(rsa.SignData(manifestBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pss))) },
+            UpdatePackage.Json);
+
+        var assets = new Dictionary<string, byte[]>
+        {
+            [profile.AssetName(nextVersion)] = zipBytes,
+            [UpdatePackage.ManifestName] = manifestBytes,
+            [UpdatePackage.SignatureName] = sigBytes
+        };
+
+        using var updates = new GitHubUpdates(profile, new MockGitHubHandler(profile, assets, "v" + nextVersion));
+        var candidate = await updates.CheckAsync(Version.Parse("0.1.0"), CancellationToken.None);
+        Assert.NotNull(candidate);
+        Assert.Equal("0.2.0", candidate!.Version);
+        Assert.Equal("AIBlogGarden-0.2.0-win-x64.zip", candidate.Zip.Name);
+
+        Assert.Null(await updates.CheckAsync(Version.Parse("0.2.0"), CancellationToken.None));
+        Assert.Null(await updates.CheckAsync(Version.Parse("1.0.0"), CancellationToken.None));
+
+        var layout = PrepareLayout("zero-major-stage", "0.1.0");
+        await updates.StageAsync(candidate, layout, CancellationToken.None);
+        var pending = UpdateLayout.Read<PendingUpdate>(layout.PendingPath);
+        Assert.NotNull(pending);
+        Assert.Equal("0.2.0", pending!.Version);
+    }
+
     private UpdateLayout PrepareLayout(string name, string version)
     {
         var layout = new UpdateLayout(Path.Combine(_rootTempDir, name));

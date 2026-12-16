@@ -65,7 +65,7 @@ elseif ($TestRepository -or $TestVersion -or $TestPfx -or $TestPfxPassword) {
 }
 
 if ($Version -notmatch '\A(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\z') {
-    throw "バージョンは 3 要素の数値 (例: 1.0.0) である必要があります: $Version"
+    throw "バージョンは 3 要素の数値 (例: 0.1.0) である必要があります: $Version"
 }
 
 $DistRoot = Join-Path $RepoRoot 'dist'
@@ -302,8 +302,20 @@ try {
         "$hash  $ZipName" | Set-Content -Path "$finalZip.sha256.txt" -Encoding UTF8
 
         # Also update the ready-to-run local portable folder while preserving any existing data/!
-        $portableFolder = Join-Path $DistRoot "AIBlogGarden-$Version-$Runtime-portable"
+        $portableFolder = Join-Path $DistRoot "$AssetPrefix-$Version-$Runtime"
         New-Item -ItemType Directory -Path $portableFolder -Force | Out-Null
+
+        # Guard against partially cleaning a running portable instance (which locks app/update/run.lock).
+        $runLock = Join-Path $portableFolder 'app\update\run.lock'
+        if (Test-Path -LiteralPath $runLock) {
+            try {
+                $lockStream = [IO.File]::Open($runLock, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+                $lockStream.Dispose()
+            }
+            catch [IO.IOException] {
+                throw "展開済みフォルダ ($portableFolder) の AIBlogGarden が起動中のため更新できません。アプリを終了してから再実行してください。"
+            }
+        }
 
         # Clean old non-data items (e.g. legacy flat root DLLs) without touching data/
         Get-ChildItem -LiteralPath $portableFolder -Force | Where-Object { $_.Name -ne 'data' } | ForEach-Object {

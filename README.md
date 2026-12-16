@@ -132,8 +132,9 @@ dotnet run --project AIBlogGarden/AIBlogGarden.csproj
 ```powershell
 .\build.ps1
 ```
-- `dist\AIBlogGarden-<version>-win-x64.zip`（Framework-dependent / ランタイム非同梱）
-- `dist\AIBlogGarden-<version>-win-x64-portable\`（既存の `data/` を保持したままバイナリのみ更新）
+現行バージョン（`0.1.0`）では以下の統一命名で出力されます。
+- `dist\AIBlogGarden-0.1.0-win-x64.zip`（`AIBlogGarden-<version>-win-x64.zip` / Framework-dependent・ランタイム非同梱）
+- `dist\AIBlogGarden-0.1.0-win-x64\`（`AIBlogGarden-<version>-win-x64\` / 既存の `data/` を保持したままバイナリのみ更新）
 
 ### 3. AIBlogGarden 専用署名鍵の作成（初回のみ）
 他アプリの秘密鍵は流用せず、AIBlogGarden 専用の RSA-3072 証明書を Windows 証明書ストア（`CurrentUser\My`）へ作成します。秘密鍵や PFX はリポジトリに含めないでください。

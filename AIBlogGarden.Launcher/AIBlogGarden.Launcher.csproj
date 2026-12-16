@@ -5,7 +5,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>AIBlogGarden</AssemblyName>
     <PackageId>AIBlogGarden.Launcher</PackageId>
-    <Version>1.0.0</Version>
+    <Version>0.1.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
