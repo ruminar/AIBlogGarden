@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="AIBlogGarden/AIBlogGarden.csproj" />
+  <Project Path="AIBlogGarden.Tests/AIBlogGarden.Tests.csproj" />
+</Solution>

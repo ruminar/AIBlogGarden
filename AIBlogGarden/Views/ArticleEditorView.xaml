@@ -1,0 +1,232 @@
+<UserControl x:Class="AIBlogGarden.Views.ArticleEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="14">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="340" MinWidth="280" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Column: Rough Idea, Series Context, AI Drafting & Revision -->
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <!-- Series Link Card -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="📚 連載・引き継ぎ設定" Style="{StaticResource SectionTitleStyle}" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="74" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="所属連載" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding ArticleSeriesOptions}"
+                                          DisplayMemberPath="DisplayName"
+                                          SelectedValuePath="SeriesId"
+                                          SelectedValue="{Binding ArticleSeriesId, Mode=TwoWay}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="話数" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding ArticleEpisodeNumberText, UpdateSourceTrigger=PropertyChanged}"
+                                         IsEnabled="{Binding IsArticleInSeries}"
+                                         ToolTip="例: 1, 2, 3" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Background="{StaticResource AccentSoftBrush}" CornerRadius="6" Padding="9,7">
+                            <TextBlock Text="{Binding SeriesInheritanceBannerText}"
+                                       FontSize="11.5"
+                                       Foreground="{StaticResource AccentBrush}"
+                                       TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- AI Rough Idea Drafting Card -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="✨ AI執筆（雑なメモから生成）" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock Text="書きたい内容・ネタ・構成メモ" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBox Text="{Binding ArticleRoughIdea, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 VerticalContentAlignment="Top"
+                                 Height="125"
+                                 Margin="0,0,0,10"
+                                 ToolTip="例: 雨の日に猫カフェに行ったら黒猫に膝を占領されて帰れなくなった話。ほっこり系で。" />
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="90" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="文体・トーン" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox IsEditable="True"
+                                          ItemsSource="{Binding TonePresets}"
+                                          Text="{Binding ArticleTone, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="目安文字数" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding ArticleTargetWordCount, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Button Content="✨ AIでタイトルと本文を執筆"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding DraftArticleCommand}"
+                                Margin="0,0,0,8" />
+
+                        <Button Content="🎨 記事に合うイラスト案をAI提案"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding ProposeIllustrationsCommand}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- AI Revision Card -->
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="🔄 原稿のAI修正・リライト" Style="{StaticResource SectionTitleStyle}" />
+                        <TextBlock Text="本文の一部を選択していればその箇所だけ、未選択なら記事全体を修正します。"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,8" />
+                        <TextBox Text="{Binding RevisionInstruction, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalContentAlignment="Top"
+                                 Height="70"
+                                 Margin="0,0,0,8"
+                                 ToolTip="例: 冒頭をもっと引き込む表現にして / 結論に具体例を追加して" />
+                        <Button Content="🔄 指示どおりにAIで修正"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding ReviseArticleCommand}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Series Continuity Summary Card -->
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right"
+                                    Content="✨ AI自動抽出"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="8,3"
+                                    FontSize="11.5"
+                                    Command="{Binding GenerateSummaryCommand}" />
+                            <TextBlock Text="📖 次回引き継ぎメモ" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBlock Text="あらすじ（次回記事へ引き継ぎ）" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBox Text="{Binding ArticleSummary, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalContentAlignment="Top"
+                                 Height="66"
+                                 Margin="0,0,0,8" />
+                        <TextBlock Text="重要イベント・キャラ変化・伏線" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBox Text="{Binding ArticleKeyEvents, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 VerticalContentAlignment="Top"
+                                 Height="66" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Right Column: Title, Tags, Markdown Editor -->
+        <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Title -->
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                        <TextBlock Text="記事タイトル" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBox Text="{Binding ArticleTitle, UpdateSourceTrigger=PropertyChanged}"
+                                 FontSize="16"
+                                 FontWeight="Bold"
+                                 Padding="10,8" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Bottom" Orientation="Horizontal">
+                        <Button Content="💾 保存"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding SaveArticleCommand}"
+                                Margin="0,0,6,0" />
+                        <Button Content="📂 フォルダ"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding OpenArticleFolderCommand}" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Tags -->
+                <Grid Grid.Row="1" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="タグ:" VerticalAlignment="Center" Margin="0,0,8,0" Style="{StaticResource FieldLabelStyle}" />
+                    <TextBox Grid.Column="1" Text="{Binding ArticleTagsText, UpdateSourceTrigger=PropertyChanged}" ToolTip="カンマまたはスペース区切り（例: 日記, 猫, エッセイ）" />
+                </Grid>
+
+                <!-- Markdown Formatting Toolbar -->
+                <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6,4" Margin="0,0,0,8">
+                    <WrapPanel Orientation="Horizontal">
+                        <Button Content="H2 見出し" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" Margin="0,0,4,0" Click="InsertH2_Click" />
+                        <Button Content="H3 小見出し" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" Margin="0,0,4,0" Click="InsertH3_Click" />
+                        <Button Content="太字" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" Margin="0,0,4,0" Click="InsertBold_Click" />
+                        <Button Content="引用" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" Margin="0,0,4,0" Click="InsertQuote_Click" />
+                        <Button Content="箇条書き" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" Margin="0,0,4,0" Click="InsertList_Click" />
+                        <Button Content="＋ イラスト枠を挿入" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" Margin="8,0,0,0"
+                                Command="{Binding AddManualIllustrationCommand}" />
+                    </WrapPanel>
+                </Border>
+
+                <!-- Body Markdown TextBox -->
+                <TextBox x:Name="BodyTextBox"
+                         Grid.Row="3"
+                         Text="{Binding ArticleBodyMarkdown, UpdateSourceTrigger=PropertyChanged}"
+                         AcceptsReturn="True"
+                         AcceptsTab="True"
+                         TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"
+                         VerticalContentAlignment="Top"
+                         FontFamily="Yu Gothic UI, Meiryo, Consolas"
+                         FontSize="14"
+                         Padding="12" />
+
+                <!-- Footer bar -->
+                <DockPanel Grid.Row="4" Margin="0,8,0,0">
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding ArticleCharCountText}" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" FontSize="12" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <TextBlock Text="※ 本文中の {{ILLUSTRATION:id}} が完成プレビュー・note反映時にイラストへ展開されます"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,12,0" />
+                        <Button Content="🎨 イラスト管理へ →"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding NavigateCommand}"
+                                CommandParameter="Illustrations" />
+                    </StackPanel>
+                </DockPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

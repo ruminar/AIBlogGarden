@@ -1,0 +1,85 @@
+using System.Text.Json.Serialization;
+
+namespace AIBlogGarden.Models;
+
+public enum TextAiProviderKind
+{
+    AntigravityCli,
+    GeminiApi
+}
+
+public enum ImageAiProviderKind
+{
+    AntigravityCliNanoBanana,
+    GeminiApiNanobanana,
+    OfflinePlaceholder
+}
+
+public sealed class AppSettings
+{
+    public int SchemaVersion { get; set; } = 2;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public TextAiProviderKind TextAiProvider { get; set; } = TextAiProviderKind.AntigravityCli;
+
+    /// <summary>
+    /// Executable name or full path for Antigravity CLI (default: "agy", auto-detects %LOCALAPPDATA%\agy\bin\agy.exe).
+    /// </summary>
+    public string AntigravityCliExecutable { get; set; } = "agy";
+
+    /// <summary>
+    /// Optional model slug for Antigravity CLI (--model, e.g. gemini-4-neon-high, gemini-4-hydrogen-high).
+    /// Leave blank to use the CLI's default subscription model.
+    /// </summary>
+    public string AntigravityCliModel { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional reasoning effort for Antigravity CLI (--effort: low|medium|high|xhigh|max).
+    /// </summary>
+    public string AntigravityCliEffort { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional extra CLI flags appended when invoking Antigravity CLI.
+    /// </summary>
+    public string AntigravityCliExtraArgs { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional model slug for Antigravity CLI when invoking built-in Nano Banana image generation.
+    /// Leave blank to use the same model as text generation / CLI default.
+    /// </summary>
+    public string AntigravityImageCliModel { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Model name used ONLY when the user explicitly selects GeminiApi (pay-as-you-go).
+    /// </summary>
+    public string GeminiApiTextModel { get; set; } = "gemini-2.5-flash";
+
+    public int AiTimeoutSeconds { get; set; } = 180;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public ImageAiProviderKind ImageAiProvider { get; set; } = ImageAiProviderKind.AntigravityCliNanoBanana;
+
+    /// <summary>
+    /// Nano Banana REST API model identifier used ONLY when the user explicitly selects GeminiApiNanobanana (pay-as-you-go).
+    /// </summary>
+    public string NanoBananaApiModel { get; set; } = "gemini-3.1-flash-image-preview";
+
+    /// <summary>
+    /// Optional custom command template for advanced image generation workflows.
+    /// Leave empty to use built-in Antigravity CLI Nano Banana (subscription quota).
+    /// Supported placeholders: {promptFile}, {outputDir}, {outputFile}, {aspectRatio}, {refArgs}.
+    /// </summary>
+    public string NanoBananaCustomCommandTemplate { get; set; } = string.Empty;
+
+    public string DefaultTone { get; set; } = "親しみやすく分かりやすい";
+
+    public int DefaultTargetWordCount { get; set; } = 2200;
+
+    public string DefaultArtStyleHint { get; set; } = "温かみのある現代的なデジタルイラスト、柔らかく自然な色彩、ブログ記事に馴染むクリーンな構図";
+
+    public string NoteNewArticleUrl { get; set; } = "https://note.com/notes/new";
+
+    public string NoteDraftsUrl { get; set; } = "https://note.com/notes";
+
+    public bool AutoExportMarkdownOnSave { get; set; } = true;
+}

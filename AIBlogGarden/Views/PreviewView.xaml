@@ -1,0 +1,37 @@
+<UserControl x:Class="AIBlogGarden.Views.PreviewView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="14,10" Margin="0,0,0,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="👁 完成プレビュー（本文＋イラスト統合表示）" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,14,0" />
+                    <Button Content="🔄 プレビュー更新" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding RefreshPreviewCommand}" Margin="0,0,6,0" />
+                    <Button Content="📄 Markdown / HTML再出力" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ExportStandaloneFilesCommand}" Margin="0,0,6,0" />
+                    <Button Content="📂 記事フォルダを開く" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenArticleFolderCommand}" />
+                </StackPanel>
+                <Button DockPanel.Dock="Right" Content="🚀 note投稿支援へ進む →" Style="{StaticResource PrimaryButtonStyle}"
+                        Command="{Binding NavigateCommand}" CommandParameter="NotePublish" />
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="0" ClipToBounds="True">
+            <Grid>
+                <wv2:WebView2 x:Name="PreviewWebView" />
+                <TextBlock x:Name="FallbackNotice"
+                           Visibility="Collapsed"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap"
+                           Margin="24"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

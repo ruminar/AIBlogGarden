@@ -1,0 +1,108 @@
+<UserControl x:Class="AIBlogGarden.Views.ReferenceAssetsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="14,10" Margin="0,0,0,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="🖼 参考画像・キャラクターシートライブラリ" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock Text="登録した画像はアプリフォルダ内に保存され、複数の記事・作画指示で繰り返し再利用できます。"
+                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="＋ 参考画像を登録（複数選択可）" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ImportReferenceAssetsCommand}" Margin="0,0,8,0" />
+                    <Button Content="💾 変更を保存" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SaveReferenceAssetsCommand}" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="360" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Asset Gallery -->
+            <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="12">
+                <ListBox ItemsSource="{Binding ReferenceAssets}"
+                         SelectedItem="{Binding SelectedReferenceAsset, Mode=TwoWay}"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="8" Margin="4" Background="#FFFFFF" Width="170">
+                                <StackPanel>
+                                    <Border Height="125" CornerRadius="7" Background="#F1F5F9" ClipToBounds="True" Margin="0,0,0,8">
+                                        <Image Source="{Binding AbsoluteImagePath, Converter={StaticResource FilePathToImage}, ConverterParameter=320}" Stretch="UniformToFill" />
+                                    </Border>
+                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding CategoryDisplayName}" FontSize="11" Foreground="{StaticResource AccentBrush}" Margin="0,2,0,0" />
+                                    <TextBlock Text="{Binding PromptHint}" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+
+            <!-- Selected Asset Detail -->
+            <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+                <Grid>
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                                Visibility="{Binding HasSelectedReferenceAsset, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                        <TextBlock Text="画像を選択するか、新規登録してください。" Foreground="{StaticResource TextSecondaryBrush}" />
+                    </StackPanel>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  Visibility="{Binding HasSelectedReferenceAsset, Converter={StaticResource BoolToVis}}">
+                        <StackPanel DataContext="{Binding SelectedReferenceAsset}">
+                            <Border Height="200" CornerRadius="10" Background="#F1F5F9" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Margin="0,0,0,12" ClipToBounds="True">
+                                <Image Source="{Binding AbsoluteImagePath, Converter={StaticResource FilePathToImage}}" Stretch="Uniform" />
+                            </Border>
+
+                            <TextBlock Text="画像名（例: 主人公ミカ 三面図）" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                            <TextBlock Text="カテゴリ" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding DataContext.AssetCategories, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                      SelectedItem="{Binding Category, Mode=TwoWay}"
+                                      Margin="0,0,0,10" />
+
+                            <TextBlock Text="作画ヒント（Nano Bananaに併記する特徴）" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding PromptHint, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Height="74" Margin="0,0,0,10"
+                                     ToolTip="例: 茶色のボブヘア、丸眼鏡、緑色のニットカーディガン" />
+
+                            <TextBlock Text="説明・メモ" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" Height="64" Margin="0,0,0,10" />
+
+                            <TextBlock Text="タグ（カンマ区切り）" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding TagsText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,14" />
+
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="💾 保存" Style="{StaticResource PrimaryButtonStyle}"
+                                        Command="{Binding DataContext.SaveReferenceAssetsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        Margin="0,0,8,0" />
+                                <Button Content="🗑 ライブラリから削除" Style="{StaticResource DangerButtonStyle}"
+                                        Command="{Binding DataContext.DeleteReferenceAssetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

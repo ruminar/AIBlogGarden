@@ -1,0 +1,11 @@
+# Build outputs
+bin/
+obj/
+dist/
+*.user
+*.suo
+.vs/
+
+# Local portable user data & secrets
+data/
+secrets.dat

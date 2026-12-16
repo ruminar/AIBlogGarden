@@ -1,0 +1,209 @@
+<UserControl x:Class="AIBlogGarden.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="18" MaxWidth="940" HorizontalAlignment="Left">
+            <DockPanel Margin="0,0,0,14">
+                <Button DockPanel.Dock="Right" Content="💾 設定を保存" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveSettingsCommand}" />
+                <TextBlock Text="⚙ アプリ設定・Antigravity CLI (agy)・認証情報管理" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" />
+            </DockPanel>
+
+            <!-- Strict Subscription Protection Banner -->
+            <Border Background="{StaticResource AccentSoftBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,14">
+                <TextBlock Text="🛡 サブスクリプション枠保護ポリシー: Antigravity CLI（Google AI Pro サブスクリプション枠）選択時に未ログイン・クォータ上限・エラーが発生した場合でも、無断で従量課金APIへ切り替えることはありません。従量課金APIは設定画面で明示的に選択した場合のみ使用されます。"
+                           FontSize="12"
+                           Foreground="{StaticResource AccentBrush}"
+                           FontWeight="SemiBold"
+                           TextWrapping="Wrap" />
+            </Border>
+
+            <!-- 1. Text AI Provider (Subscription-first Antigravity CLI) -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="1. 記事執筆・イラスト提案 AI（Antigravity CLI サブスクリプション枠優先）" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock Text="既定ではローカルの Antigravity CLI（agy）を非対話モード（stream-json）で呼び出し、Google AI Pro サブスクリプション枠を利用します。CLIの作業ディレクトリは専用の隔離領域（data/cli-workspace）に限定されます。"
+                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <RadioButton Content="Antigravity CLI / agy（Google AI Pro サブスクリプション枠・推奨）"
+                                     IsChecked="{Binding Settings.TextAiProvider, Converter={StaticResource EnumEquals}, ConverterParameter=AntigravityCli}"
+                                     Margin="0,0,20,0" FontWeight="SemiBold" />
+                        <RadioButton Content="Gemini API 直接呼び出し（従量課金・明示選択時のみ）"
+                                     IsChecked="{Binding Settings.TextAiProvider, Converter={StaticResource EnumEquals}, ConverterParameter=GeminiApi}" />
+                    </StackPanel>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="125" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="110" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="agy 実行コマンド / パス" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding Settings.AntigravityCliExecutable, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="空欄または agy で %LOCALAPPDATA%\agy\bin\agy.exe と PATH を自動検出します" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="モデル (--model / 空欄でCLI既定)" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox IsEditable="True"
+                                      ItemsSource="{Binding AntigravityModelPresets}"
+                                      Text="{Binding Settings.AntigravityCliModel, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="推論強度 (--effort)" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding AntigravityEffortPresets}"
+                                      SelectedItem="{Binding Settings.AntigravityCliEffort, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="6">
+                            <TextBlock Text="タイムアウト(秒)" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding Settings.AiTimeoutSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="追加CLIオプション（任意）" Style="{StaticResource FieldLabelStyle}" />
+                    <TextBox Text="{Binding Settings.AntigravityCliExtraArgs, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Left" Content="🔍 Antigravity CLI 接続・ログイン・クォータ診断" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding DiagnoseCliCommand}" />
+                                <TextBlock Text="※ agy --version / agy login --status / agy usage / agy models を確認します"
+                                           FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                            </DockPanel>
+                            <TextBox Text="{Binding CliDiagnosticMessage, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     TextWrapping="Wrap"
+                                     AcceptsReturn="True"
+                                     VerticalContentAlignment="Top"
+                                     Background="#FFFFFF"
+                                     FontFamily="Consolas, Yu Gothic UI"
+                                     FontSize="11.5"
+                                     MaxHeight="135"
+                                     VerticalScrollBarVisibility="Auto" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- 2. Nano Banana Image Generation -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="2. Nano Banana イラスト生成設定（複数参考画像対応）" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock Text="既定では Antigravity CLI（agy）内蔵の Nano Banana 画像生成（image-generator / generate_image）を Google AI Pro サブスクリプション枠で実行します。選択した複数の参考画像（キャラクターシート等）を専用作業フォルダへ配置して渡します。"
+                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                    <StackPanel Margin="0,0,0,12">
+                        <RadioButton Content="Antigravity CLI 内蔵 Nano Banana（Google AI Pro サブスクリプション枠・推奨）"
+                                     IsChecked="{Binding Settings.ImageAiProvider, Converter={StaticResource EnumEquals}, ConverterParameter=AntigravityCliNanoBanana}"
+                                     Margin="0,0,0,6" FontWeight="SemiBold" />
+                        <RadioButton Content="Nano Banana REST API 直接呼び出し（従量課金・明示選択時のみ）"
+                                     IsChecked="{Binding Settings.ImageAiProvider, Converter={StaticResource EnumEquals}, ConverterParameter=GeminiApiNanobanana}"
+                                     Margin="0,0,0,6" />
+                        <RadioButton Content="オフライン確認モード（ローカルプレースホルダー画像を生成）"
+                                     IsChecked="{Binding Settings.ImageAiProvider, Converter={StaticResource EnumEquals}, ConverterParameter=OfflinePlaceholder}" />
+                    </StackPanel>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="260" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="250" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="画像生成時 agy モデル（空欄で共通設定）" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox IsEditable="True"
+                                      ItemsSource="{Binding AntigravityModelPresets}"
+                                      Text="{Binding Settings.AntigravityImageCliModel, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="REST APIモデル（従量API選択時のみ）" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox IsEditable="True"
+                                      ItemsSource="{Binding NanoBananaApiModelPresets}"
+                                      Text="{Binding Settings.NanoBananaApiModel, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="既定の画風ヒント" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding Settings.DefaultArtStyleHint, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="カスタムCLIコマンドテンプレート（任意・空欄時は Antigravity CLI 内蔵 Nano Banana を使用）" Style="{StaticResource FieldLabelStyle}" />
+                    <TextBox Text="{Binding Settings.NanoBananaCustomCommandTemplate, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="使用可能な変数: {promptFile} {outputDir} {outputFile} {aspectRatio} {refArgs}" />
+                </StackPanel>
+            </Border>
+
+            <!-- 3. Secure Credential Vault (DPAPI) -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="3. 外部AIサービス認証情報（従量課金APIを明示選択した場合のみ使用 / DPAPI暗号化）" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock Text="Antigravity CLI（サブスクリプション枠）のみを使用する場合、APIキーの登録は不要です。従量課金APIを明示的に選択して利用する場合のみ以下へ登録してください。キーは Windows DPAPI（CurrentUserスコープ）で暗号化され data/config/secrets.dat に保管されます。"
+                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                    <Border Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,10"
+                            Visibility="{Binding SecretLoadWarning, Converter={StaticResource NullToVis}}">
+                        <TextBlock Text="{Binding SecretLoadWarning}" FontSize="12" Foreground="#92400E" TextWrapping="Wrap" />
+                    </Border>
+
+                    <!-- Gemini API Key -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                            <TextBlock Text="Gemini API Key (任意)" FontWeight="SemiBold" FontSize="13" />
+                            <TextBlock Text="{Binding GeminiApiKeyStatusText}" FontSize="11" Foreground="{StaticResource AccentBrush}" />
+                        </StackPanel>
+                        <PasswordBox x:Name="GeminiKeyBox" Grid.Column="1" Margin="0,0,8,0" />
+                        <Button Grid.Column="2" Content="暗号化保存" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" Click="SaveGeminiKey_Click" />
+                        <Button Grid.Column="3" Content="削除" Style="{StaticResource DangerButtonStyle}" Click="ClearGeminiKey_Click" />
+                    </Grid>
+
+                    <!-- Nano Banana API Key -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                            <TextBlock Text="Nano Banana API Key (任意)" FontWeight="SemiBold" FontSize="13" />
+                            <TextBlock Text="{Binding NanoBananaApiKeyStatusText}" FontSize="11" Foreground="{StaticResource AccentBrush}" />
+                        </StackPanel>
+                        <PasswordBox x:Name="NanoBananaKeyBox" Grid.Column="1" Margin="0,0,8,0" />
+                        <Button Grid.Column="2" Content="暗号化保存" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" Click="SaveNanoBananaKey_Click" />
+                        <Button Grid.Column="3" Content="削除" Style="{StaticResource DangerButtonStyle}" Click="ClearNanoBananaKey_Click" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 4. Portable Data & Dedicated CLI Workspace Info -->
+            <Border Style="{StaticResource CardBorderStyle}">
+                <StackPanel>
+                    <TextBlock Text="4. ポータブルデータ保存先 &amp; 専用CLI作業ディレクトリ" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock Text="設定・記事・イラスト・参考画像・連載設定・WebView2ログイン情報はすべてアプリ配置フォルダ配下の data/ に相対パスで保存されます。Antigravity CLI の実行は専用の data/cli-workspace/ 配下の一時ジョブフォルダに限定されます。"
+                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                    <TextBlock Text="ポータブルデータディレクトリ (data/)" Style="{StaticResource FieldLabelStyle}" />
+                    <DockPanel Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="📂 dataフォルダを開く" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenDataFolderCommand}" Margin="10,0,0,0" />
+                        <TextBox Text="{Binding PortableDataDirectory, Mode=OneWay}" IsReadOnly="True" />
+                    </DockPanel>
+
+                    <TextBlock Text="Antigravity CLI 専用作業領域 (data/cli-workspace/)" Style="{StaticResource FieldLabelStyle}" />
+                    <TextBox Text="{Binding CliWorkspaceDirectory, Mode=OneWay}" IsReadOnly="True" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
