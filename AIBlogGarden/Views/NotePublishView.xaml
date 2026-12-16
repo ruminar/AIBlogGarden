@@ -89,7 +89,8 @@
                         <ItemsControl ItemsSource="{Binding CurrentArticleIllustrations}" Margin="0,0,0,12">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6" Margin="0,0,0,6" Background="#F8FAFC">
+                                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6" Margin="0,0,0,6" Background="#F8FAFC"
+                                            ToolTip="{Binding PlacementDescription}">
                                         <DockPanel>
                                             <Button DockPanel.Dock="Right" Content="コピー" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="11"
                                                     Command="{Binding DataContext.CopyIllustrationImageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -108,6 +109,19 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+
+                        <TextBlock Text="💬 記事のキャプション" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4" />
+                        <TextBox Text="{Binding SelectedCopiedIllustrationCaption, Mode=OneWay}"
+                                 IsReadOnly="True"
+                                 TextWrapping="Wrap"
+                                 AcceptsReturn="True"
+                                 VerticalContentAlignment="Top"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Background="#FFFFFF"
+                                 MinHeight="68"
+                                 MaxHeight="140"
+                                 Margin="0,0,0,12"
+                                 ToolTip="イラストのコピーボタンを押すと、対応するキャプションが表示されます（選択してコピー可能・クリップボードは変更されません）" />
 
                         <TextBlock Text="📝 反映ログ" Style="{StaticResource FieldLabelStyle}" />
                         <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Background="#F8FAFC" Padding="8" MinHeight="120">

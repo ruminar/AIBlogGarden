@@ -520,6 +520,13 @@ public sealed class MainViewModel : ObservableObject
         set => SetProperty(ref _noteBrowserUrl, value);
     }
 
+    private string _selectedCopiedIllustrationCaption = string.Empty;
+    public string SelectedCopiedIllustrationCaption
+    {
+        get => _selectedCopiedIllustrationCaption;
+        set => SetProperty(ref _selectedCopiedIllustrationCaption, value);
+    }
+
     // Commands
     public ICommand NavigateCommand { get; }
     public ICommand CancelBusyCommand { get; }
@@ -803,6 +810,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(ArticleCharCountText));
         OnPropertyChanged(nameof(IsArticleInSeries));
         OnPropertyChanged(nameof(SeriesInheritanceBannerText));
+        SelectedCopiedIllustrationCaption = string.Empty;
 
         if (ActiveSection == AppSection.Preview)
         {
@@ -1425,7 +1433,15 @@ public sealed class MainViewModel : ObservableObject
         bmp.Freeze();
 
         Clipboard.SetImage(bmp);
+        UpdateCopiedIllustrationCaption(slotVm);
         StatusMessage = $"イラスト「{slotVm.Title}」をクリップボードにコピーしました（noteエディタで Ctrl+V で貼り付けできます）。";
+    }
+
+    internal void UpdateCopiedIllustrationCaption(IllustrationSlotViewModel? slotVm)
+    {
+        SelectedCopiedIllustrationCaption = string.IsNullOrWhiteSpace(slotVm?.Caption)
+            ? string.Empty
+            : slotVm.Caption;
     }
 
     private void OpenSelectedIllustrationExternal()

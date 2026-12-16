@@ -292,7 +292,7 @@ try {
             if ($existing.PSIsContainer -or ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
                 throw '出力先ZIPパスは通常ファイルである必要があります。'
             }
-            [IO.File]::Replace($StagedZip, $finalZip, $null)
+            [IO.File]::Replace($StagedZip, $finalZip, [NullString]::Value)
         }
         else {
             [IO.File]::Move($StagedZip, $finalZip)

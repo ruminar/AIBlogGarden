@@ -393,6 +393,35 @@ public sealed class CoreWorkflowTests : IDisposable
         Assert.ThrowsAny<Exception>(() => repo.LoadSettings(readOnly: true));
     }
 
+    [Fact]
+    public void UpdateCopiedIllustrationCaption_UpdatesReplacesAndClearsWithoutTouchingClipboard()
+    {
+        var paths = new PortablePathService(Path.Combine(_rootTempDir, "CaptionTest"));
+        var vm = new AIBlogGarden.ViewModels.MainViewModel(paths);
+
+        var slot1 = new AIBlogGarden.ViewModels.IllustrationSlotViewModel(
+            new IllustrationSlot { Id = "ill-01", Title = "1枚目", Caption = "雨の日の黒猫" },
+            "sample",
+            paths);
+        var slot2 = new AIBlogGarden.ViewModels.IllustrationSlotViewModel(
+            new IllustrationSlot { Id = "ill-02", Title = "2枚目", Caption = "温かいコーヒーと読書" },
+            "sample",
+            paths);
+        var slotEmpty = new AIBlogGarden.ViewModels.IllustrationSlotViewModel(
+            new IllustrationSlot { Id = "ill-03", Title = "3枚目", Caption = "   " },
+            "sample",
+            paths);
+
+        vm.UpdateCopiedIllustrationCaption(slot1);
+        Assert.Equal("雨の日の黒猫", vm.SelectedCopiedIllustrationCaption);
+
+        vm.UpdateCopiedIllustrationCaption(slot2);
+        Assert.Equal("温かいコーヒーと読書", vm.SelectedCopiedIllustrationCaption);
+
+        vm.UpdateCopiedIllustrationCaption(slotEmpty);
+        Assert.Equal(string.Empty, vm.SelectedCopiedIllustrationCaption);
+    }
+
     private sealed class CountingFailHttpHandler : HttpMessageHandler
     {
         public int CallCount { get; private set; }
