@@ -5,7 +5,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>AIBlogGarden</AssemblyName>
     <PackageId>AIBlogGarden.Launcher</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

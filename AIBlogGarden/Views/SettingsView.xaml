@@ -241,6 +241,70 @@
                     </DockPanel>
                 </StackPanel>
             </Border>
+
+            <!-- 6. Auto-Publish, Timer Schedule & Duplicate Warning Settings -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="6. 自動投稿・タイマー投稿・重複チェック設定" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock Text="タイマー投稿の予定超過時の扱い、重複チェック方式（即時投稿・予約登録・再予約時のみ実行）、および自動投稿の既定値を設定します。なお、猶予時間 0 分でも通常稼働中の監視間隔で超過扱いにはなりません。"
+                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="120" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="既定の自動投稿モード" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding PublishTargetModes}" SelectedItem="{Binding Settings.DefaultAutoPublishMode, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="既定のタグ決定方式" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding TagSelectionModes}" SelectedItem="{Binding Settings.DefaultAutoTagMode, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="AI自動タグ上限" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding Settings.MaxAutoTags, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="160" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="アプリ終了中・PC停止中に予定時刻を過ぎた場合の扱い" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding MissedSchedulePolicies}" SelectedItem="{Binding Settings.MissedSchedulePolicy, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="起動時超過の猶予時間(分)" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding Settings.MissedScheduleGraceMinutes, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="既定 15 分。0 分を指定しても通常稼働中の監視間隔では超過扱いになりません" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="類似記事の重複チェック方式（即時投稿・予約・再予約時）" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding DuplicateCheckModes}" SelectedItem="{Binding Settings.DuplicateCheckMode, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="重複警告の感度" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox ItemsSource="{Binding DuplicateCheckSensitivities}" SelectedItem="{Binding Settings.DuplicateCheckSensitivity, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

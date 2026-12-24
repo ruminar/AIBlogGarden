@@ -7,7 +7,9 @@ public enum ArticleStatus
     Draft,
     Illustrating,
     ReadyToPublish,
-    ReflectedToBlog
+    ReflectedToBlog,
+    DraftSavedToNote,
+    PublishedToNote
 }
 
 public sealed class BlogArticle
@@ -72,6 +74,8 @@ public sealed class BlogArticle
         ArticleStatus.Illustrating => "イラスト調整中",
         ArticleStatus.ReadyToPublish => "投稿準備完了",
         ArticleStatus.ReflectedToBlog => "note反映済み",
+        ArticleStatus.DraftSavedToNote => "note下書き保存済み",
+        ArticleStatus.PublishedToNote => "note公開済み",
         _ => "下書き"
     };
 

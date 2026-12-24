@@ -44,7 +44,7 @@ Google AI Pro サブスクリプション枠を利用する **Antigravity CLI（
 
 ### クイックスタート
 
-1. [GitHub Releases](https://github.com/ruminar/AIBlogGarden/releases) から最新の `AIBlogGarden-0.1.0-win-x64.zip` をダウンロードし、任意のフォルダへ展開します（インストーラー不要）。
+1. [GitHub Releases](https://github.com/ruminar/AIBlogGarden/releases) から最新の `AIBlogGarden-0.1.1-win-x64.zip` をダウンロードし、任意のフォルダへ展開します（インストーラー不要）。
 2. トップフォルダ直下の **`AIBlogGarden.exe`** を実行します（`app/versions/<version>/AIBlogGarden.exe` は直接起動しないでください）。
 3. Antigravity CLI（`agy`）を未導入の場合は以下でセットアップします。
    ```powershell
@@ -99,17 +99,17 @@ dotnet test AIBlogGarden.Tests/AIBlogGarden.Tests.csproj -m:1
 dotnet test AIBlogGarden.Update.Tests/AIBlogGarden.Update.Tests.csproj -m:1
 
 # ローカルポータブルビルド（未署名・Framework-dependent）
-# 出力: dist\AIBlogGarden-0.1.0-win-x64.zip / dist\AIBlogGarden-0.1.0-win-x64\（既存 data/ は保持）
+# 出力: dist\AIBlogGarden-0.1.1-win-x64.zip / dist\AIBlogGarden-0.1.1-win-x64\（既存 data/ は保持）
 .\build.ps1
 
 # AIBlogGarden 専用署名証明書の作成（初回のみ・秘密鍵やPFXはリポジトリへ含めない）
 .\scripts\new-signing-cert.ps1
 
-# 署名付き正式リリースビルド（dist\release\0.1.0\ に ZIP・update-manifest.json・update-signatures.json を出力）
+# 署名付き正式リリースビルド（dist\release\0.1.1\ に ZIP・update-manifest.json・update-signatures.json を出力）
 .\build.ps1 -Distribution Release -SigningCertificate <AIBlogGarden正式証明書のサムプリント>
 ```
 
-GitHub Releases 公開時は、`AIBlogGarden-<version>-win-x64.zip`、`update-manifest.json`、`update-signatures.json` の 3 点を同じリリースへ添付してください（タグ例: `0.1.0`）。
+GitHub Releases 公開時は、`AIBlogGarden-<version>-win-x64.zip`、`update-manifest.json`、`update-signatures.json` の 3 点を同じリリースへ添付してください（タグ例: `0.1.1`）。
 
 ---
 
@@ -147,7 +147,7 @@ It uses **Antigravity CLI (`agy`)** by default so you can write articles and gen
 
 ### Quick Start
 
-1. Download `AIBlogGarden-0.1.0-win-x64.zip` from [GitHub Releases](https://github.com/ruminar/AIBlogGarden/releases) and extract it to any folder (no installer required).
+1. Download `AIBlogGarden-0.1.1-win-x64.zip` from [GitHub Releases](https://github.com/ruminar/AIBlogGarden/releases) and extract it to any folder (no installer required).
 2. Run **`AIBlogGarden.exe`** in the top-level extracted folder (do not launch `app/versions/<version>/AIBlogGarden.exe` directly).
 3. Install and sign in to Antigravity CLI (`agy`) if not already configured:
    ```powershell
@@ -170,7 +170,7 @@ dotnet test AIBlogGarden.Update.Tests/AIBlogGarden.Update.Tests.csproj -m:1
 # Create a dedicated signing certificate (first time only; never commit private keys/PFX)
 .\scripts\new-signing-cert.ps1
 
-# Signed release build (outputs ZIP, update-manifest.json, and update-signatures.json under dist\release\0.1.0\)
+# Signed release build (outputs ZIP, update-manifest.json, and update-signatures.json under dist\release\0.1.1\)
 .\build.ps1 -Distribution Release -SigningCertificate <Thumbprint>
 ```
 

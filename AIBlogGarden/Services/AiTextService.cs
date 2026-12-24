@@ -12,6 +12,8 @@ public interface ITextAiService
     Task<ArticleRevisionResult> ReviseArticleAsync(ArticleRevisionRequest request, AppSettings settings, CancellationToken ct = default);
     Task<IllustrationProposalResult> ProposeIllustrationsAsync(BlogArticle article, SeriesProject? series, IReadOnlyList<ReferenceAsset> availableAssets, AppSettings settings, CancellationToken ct = default);
     Task<EpisodeSummaryResult> GenerateEpisodeSummaryAsync(BlogArticle article, SeriesProject? series, AppSettings settings, CancellationToken ct = default);
+    Task<TagSuggestionResult> SuggestTagsAsync(BlogArticle article, SeriesProject? series, int maxTags, AppSettings settings, CancellationToken ct = default);
+    Task<AiDuplicateEvaluationResult> EvaluateDuplicateSimilarityAsync(BlogArticle targetArticle, IReadOnlyList<AiDuplicateCandidateInput> candidates, AppSettings settings, CancellationToken ct = default);
 }
 
 public sealed partial class AiTextService : ITextAiService
@@ -85,6 +87,39 @@ public sealed partial class AiTextService : ITextAiService
 }
 """;
 
+    private const string TagSuggestionJsonSchema = """
+{
+  "type": "object",
+  "properties": {
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "reason": { "type": "string" }
+  },
+  "required": ["tags", "reason"]
+}
+""";
+
+    private const string DuplicateEvaluationJsonSchema = """
+{
+  "type": "object",
+  "properties": {
+    "judgments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "candidateId": { "type": "string" },
+          "isContentDuplicate": { "type": "boolean" },
+          "riskLevel": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": ["candidateId", "isContentDuplicate", "riskLevel", "reason"]
+      }
+    }
+  },
+  "required": ["judgments"]
+}
+""";
+
     private readonly AntigravityCliRunner _cliRunner;
     private readonly ISecretStore _secretStore;
     private readonly HttpClient _httpClient;
@@ -131,6 +166,30 @@ public sealed partial class AiTextService : ITextAiService
         var prompt = BuildEpisodeSummaryPrompt(article, series);
         var raw = await InvokeTextAiAsync(prompt, SummaryJsonSchema, settings, ct);
         return ParseEpisodeSummaryResult(raw);
+    }
+
+    public async Task<TagSuggestionResult> SuggestTagsAsync(
+        BlogArticle article,
+        SeriesProject? series,
+        int maxTags,
+        AppSettings settings,
+        CancellationToken ct = default)
+    {
+        var clampedMax = Math.Clamp(maxTags, 1, 10);
+        var prompt = BuildTagSuggestionPrompt(article, series, clampedMax);
+        var raw = await InvokeTextAiAsync(prompt, TagSuggestionJsonSchema, settings, ct);
+        return ParseTagSuggestionResult(raw, clampedMax);
+    }
+
+    public async Task<AiDuplicateEvaluationResult> EvaluateDuplicateSimilarityAsync(
+        BlogArticle targetArticle,
+        IReadOnlyList<AiDuplicateCandidateInput> candidates,
+        AppSettings settings,
+        CancellationToken ct = default)
+    {
+        var prompt = BuildDuplicateEvaluationPrompt(targetArticle, candidates);
+        var raw = await InvokeTextAiAsync(prompt, DuplicateEvaluationJsonSchema, settings, ct);
+        return ParseDuplicateEvaluationResult(raw);
     }
 
     private async Task<string> InvokeTextAiAsync(string prompt, string jsonSchema, AppSettings settings, CancellationToken ct)
@@ -573,6 +632,139 @@ public sealed partial class AiTextService : ITextAiService
             Summary = Truncate(raw.Trim(), 300),
             KeyEvents = string.Empty
         };
+    }
+
+    public static string BuildTagSuggestionPrompt(BlogArticle article, SeriesProject? series, int maxTags)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("あなたはnote.com向けのブログ編集者です。ツールやファイル操作は使わず、指定スキーマのJSONのみを返してください。");
+        sb.AppendLine($"以下の記事に最も適したnote.com用ハッシュタグを1〜{maxTags}個選定してください。");
+        sb.AppendLine("- 各タグは先頭の「#」を含めない短い日本語または英単語にすること。");
+        sb.AppendLine("- 記事の主題・読者層・ジャンルを的確に表すタグを選ぶこと。");
+        sb.AppendLine();
+        sb.AppendLine($"タイトル: {article.Title}");
+        if (series is not null)
+        {
+            sb.AppendLine($"連載: {series.Title}");
+        }
+        if (!string.IsNullOrWhiteSpace(article.Summary))
+        {
+            sb.AppendLine($"要約: {article.Summary}");
+        }
+        if (article.Tags.Count > 0)
+        {
+            sb.AppendLine($"現在のタグ候補: {string.Join(", ", article.Tags)}");
+        }
+        sb.AppendLine("本文:");
+        sb.AppendLine(Truncate(article.BodyMarkdown, 3500));
+        sb.AppendLine();
+        sb.AppendLine("""
+```json
+{
+  "tags": ["タグ1", "タグ2", "タグ3"],
+  "reason": "選定理由の簡潔な説明"
+}
+```
+""");
+        return sb.ToString();
+    }
+
+    public static TagSuggestionResult ParseTagSuggestionResult(string raw, int maxTags)
+    {
+        var json = ExtractJsonBlock(raw);
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<TagSuggestionResult>(json, JsonOptions);
+                if (parsed is not null)
+                {
+                    var normalized = PublishedArticleRecord.NormalizeTags(parsed.Tags, maxTags);
+                    if (normalized.Count > 0)
+                    {
+                        return new TagSuggestionResult
+                        {
+                            Tags = normalized,
+                            Reason = parsed.Reason ?? string.Empty
+                        };
+                    }
+                }
+            }
+            catch
+            {
+                // Fall through
+            }
+        }
+
+        throw new InvalidOperationException("AIによるタグ自動決定の結果をJSONとして解析できませんでした。");
+    }
+
+    public static string BuildDuplicateEvaluationPrompt(BlogArticle targetArticle, IReadOnlyList<AiDuplicateCandidateInput> candidates)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("あなたはブログ編集部の重複チェック担当です。ツールやファイル操作は使わず、指定スキーマのJSONのみを返してください。");
+        sb.AppendLine("これから投稿または投稿予約しようとしている対象記事と、候補となる投稿済み記事・予約済み記事を比較し、「記事内容の実質的な重複」があるかを判定してください。");
+        sb.AppendLine();
+        sb.AppendLine("## 重要：テーマの重複と記事内容の重複を厳密に区別すること");
+        sb.AppendLine("以下のケースは、それだけを理由に重複（isContentDuplicate: true）と判定してはいけません：");
+        sb.AppendLine("- 同一テーマの継続的な考察・深掘り");
+        sb.AppendLine("- 過去記事の続報・経過報告");
+        sb.AppendLine("- 製品やアプリのバージョンアップ報告（バージョン番号が異なるリリースなど）");
+        sb.AppendLine("- 同じ問題に対する新しい発見や別の解決策");
+        sb.AppendLine("- 同一連載における異なるエピソード");
+        sb.AppendLine("実質的に同じ話題・同じ結論・同じ内容を繰り返している（二重投稿や焼き直し相当）場合のみ isContentDuplicate: true とし、riskLevel を \"High\" または \"Medium\" にしてください。");
+        sb.AppendLine();
+        sb.AppendLine("## 対象記事");
+        sb.AppendLine($"- タイトル: {targetArticle.Title}");
+        sb.AppendLine($"- 要約/抜粋: {DuplicateCheckService.BuildComparableExcerpt(targetArticle)}");
+        sb.AppendLine($"- タグ: {string.Join(", ", PublishedArticleRecord.NormalizeTags(targetArticle.Tags))}");
+        sb.AppendLine();
+        sb.AppendLine("## 比較候補記事");
+        foreach (var c in candidates)
+        {
+            sb.AppendLine($"- candidateId: {c.CandidateId} ({c.SourceKind}, sameSeries={c.SameSeries}, localScore={c.LocalScore})");
+            sb.AppendLine($"  タイトル: {c.Title}");
+            sb.AppendLine($"  要約: {c.Summary}");
+            sb.AppendLine($"  タグ: {string.Join(", ", c.Tags)}");
+        }
+        sb.AppendLine();
+        sb.AppendLine("""
+```json
+{
+  "judgments": [
+    {
+      "candidateId": "候補ID",
+      "isContentDuplicate": false,
+      "riskLevel": "None",
+      "reason": "日本語での簡潔な判定理由"
+    }
+  ]
+}
+```
+""");
+        return sb.ToString();
+    }
+
+    public static AiDuplicateEvaluationResult ParseDuplicateEvaluationResult(string raw)
+    {
+        var json = ExtractJsonBlock(raw);
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<AiDuplicateEvaluationResult>(json, JsonOptions);
+                if (parsed is not null)
+                {
+                    return parsed;
+                }
+            }
+            catch
+            {
+                // Fall through
+            }
+        }
+
+        throw new InvalidOperationException("AIによる類似記事判定結果をJSONとして解析できませんでした。");
     }
 
     public static string? ExtractJsonBlock(string text)

@@ -21,10 +21,15 @@ public sealed partial class PortablePathService
     public string LogsDirectory { get; }
     public string TempDirectory { get; }
     public string CliWorkspaceDirectory { get; }
+    public string PublishDirectory { get; }
 
     public string SettingsFilePath => Path.Combine(ConfigDirectory, "settings.json");
     public string SecretsFilePath => Path.Combine(ConfigDirectory, "secrets.dat");
     public string AssetsIndexFilePath => Path.Combine(AssetsDirectory, "assets.json");
+    public string ScheduleFilePath => Path.Combine(PublishDirectory, "schedule.json");
+    public string PublishLocksFilePath => Path.Combine(PublishDirectory, "publish-locks.json");
+    public string PublishedIndexFilePath => Path.Combine(PublishDirectory, "published-index.json");
+    public string SchedulerLockFilePath => Path.Combine(PublishDirectory, "scheduler.lock");
 
     public PortablePathService(string? appBaseDirectory = null, bool readOnly = false)
     {
@@ -43,6 +48,7 @@ public sealed partial class PortablePathService
         LogsDirectory = Path.Combine(DataDirectory, "logs");
         TempDirectory = Path.Combine(DataDirectory, "temp");
         CliWorkspaceDirectory = Path.Combine(DataDirectory, "cli-workspace");
+        PublishDirectory = Path.Combine(DataDirectory, "publish");
 
         if (!readOnly)
         {
@@ -62,6 +68,7 @@ public sealed partial class PortablePathService
         Directory.CreateDirectory(LogsDirectory);
         Directory.CreateDirectory(TempDirectory);
         Directory.CreateDirectory(CliWorkspaceDirectory);
+        Directory.CreateDirectory(PublishDirectory);
     }
 
     /// <summary>

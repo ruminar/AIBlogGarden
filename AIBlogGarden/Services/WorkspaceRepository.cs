@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using AIBlogGarden.Models;
@@ -265,7 +267,8 @@ public sealed class WorkspaceRepository
         if (string.IsNullOrWhiteSpace(article.FolderName))
         {
             var slug = PortablePathService.SanitizePathSegment(article.Title, "article");
-            article.FolderName = $"{DateTime.Now:yyyyMMdd}_{slug}_{article.Id[..6]}";
+            var idSuffix = article.Id.Length >= 6 ? article.Id[..6] : article.Id;
+            article.FolderName = $"{DateTime.Now:yyyyMMdd}_{slug}_{idSuffix}";
         }
 
         article.UpdatedAt = DateTimeOffset.Now;
@@ -344,5 +347,206 @@ public sealed class WorkspaceRepository
         slot.Status = IllustrationStatus.Generated;
         slot.LastError = null;
         return version;
+    }
+
+    public List<ScheduledPublishJob> LoadScheduleJobs(bool readOnly = false)
+    {
+        if (!File.Exists(_paths.ScheduleFilePath))
+        {
+            return [];
+        }
+
+        if (readOnly)
+        {
+            var raw = File.ReadAllText(_paths.ScheduleFilePath);
+            var doc = JsonSerializer.Deserialize<ScheduleStoreDocument>(raw, JsonOptions);
+            return doc?.Jobs ?? [];
+        }
+
+        try
+        {
+            var raw = File.ReadAllText(_paths.ScheduleFilePath);
+            var doc = JsonSerializer.Deserialize<ScheduleStoreDocument>(raw, JsonOptions);
+            return doc?.Jobs ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public void SaveScheduleJobs(IEnumerable<ScheduledPublishJob> jobs)
+    {
+        _paths.EnsureDirectories();
+        var doc = new ScheduleStoreDocument { Jobs = jobs.ToList() };
+        var json = JsonSerializer.Serialize(doc, JsonOptions);
+        WriteTextAtomic(_paths.ScheduleFilePath, json);
+    }
+
+    public List<ArticlePublishLock> LoadPublishLocks(bool readOnly = false)
+    {
+        if (!File.Exists(_paths.PublishLocksFilePath))
+        {
+            return [];
+        }
+
+        if (readOnly)
+        {
+            var raw = File.ReadAllText(_paths.PublishLocksFilePath);
+            var doc = JsonSerializer.Deserialize<PublishLockStoreDocument>(raw, JsonOptions);
+            return doc?.Locks ?? [];
+        }
+
+        try
+        {
+            var raw = File.ReadAllText(_paths.PublishLocksFilePath);
+            var doc = JsonSerializer.Deserialize<PublishLockStoreDocument>(raw, JsonOptions);
+            return doc?.Locks ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public void SavePublishLocks(IEnumerable<ArticlePublishLock> locks)
+    {
+        _paths.EnsureDirectories();
+        var doc = new PublishLockStoreDocument { Locks = locks.ToList() };
+        var json = JsonSerializer.Serialize(doc, JsonOptions);
+        WriteTextAtomic(_paths.PublishLocksFilePath, json);
+    }
+
+    public List<PublishedArticleRecord> LoadPublishedRecords(bool readOnly = false)
+    {
+        if (!File.Exists(_paths.PublishedIndexFilePath))
+        {
+            return [];
+        }
+
+        if (readOnly)
+        {
+            var raw = File.ReadAllText(_paths.PublishedIndexFilePath);
+            var doc = JsonSerializer.Deserialize<PublishedIndexDocument>(raw, JsonOptions);
+            return doc?.Records ?? [];
+        }
+
+        try
+        {
+            var raw = File.ReadAllText(_paths.PublishedIndexFilePath);
+            var doc = JsonSerializer.Deserialize<PublishedIndexDocument>(raw, JsonOptions);
+            return doc?.Records ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public void SavePublishedRecords(IEnumerable<PublishedArticleRecord> records)
+    {
+        _paths.EnsureDirectories();
+        var doc = new PublishedIndexDocument
+        {
+            Records = records
+                .OrderByDescending(r => r.PublishedAt)
+                .ToList()
+        };
+        var json = JsonSerializer.Serialize(doc, JsonOptions);
+        WriteTextAtomic(_paths.PublishedIndexFilePath, json);
+    }
+
+    /// <summary>
+    /// Computes a deterministic SHA-256 fingerprint of all publish-relevant article content
+    /// (title, body, summary, tags, illustration order/captions/eyecatch/image bytes) to detect
+    /// any edit made after scheduling.
+    /// </summary>
+    public string ComputeArticleContentHash(BlogArticle article)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        void AppendField(string key, string? value)
+        {
+            var line = $"{key}:{value ?? string.Empty}\n";
+            sha.AppendData(Encoding.UTF8.GetBytes(line));
+        }
+
+        AppendField("title", (article.Title ?? string.Empty).Trim());
+        AppendField("body", (article.BodyMarkdown ?? string.Empty).Replace("\r\n", "\n"));
+        AppendField("summary", (article.Summary ?? string.Empty).Trim());
+        var normalizedTags = PublishedArticleRecord.NormalizeTags(article.Tags);
+        AppendField("tags", string.Join("|", normalizedTags));
+
+        foreach (var slot in article.Illustrations.OrderBy(i => i.Order).ThenBy(i => i.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            AppendField("slot.id", slot.Id);
+            AppendField("slot.order", slot.Order.ToString());
+            AppendField("slot.eyecatch", slot.IsEyecatch ? "1" : "0");
+            AppendField("slot.caption", (slot.Caption ?? string.Empty).Trim());
+            AppendField("slot.path", slot.SelectedImageRelativePath ?? string.Empty);
+
+            if (!string.IsNullOrWhiteSpace(article.FolderName) && !string.IsNullOrWhiteSpace(slot.SelectedImageRelativePath))
+            {
+                try
+                {
+                    var abs = _paths.ResolveArticleRelativePath(article.FolderName, slot.SelectedImageRelativePath);
+                    if (File.Exists(abs))
+                    {
+                        var info = new FileInfo(abs);
+                        AppendField("slot.fileLen", info.Length.ToString());
+                        using var fs = File.OpenRead(abs);
+                        var fileHash = Convert.ToHexString(SHA256.HashData(fs));
+                        AppendField("slot.fileSha256", fileHash);
+                    }
+                    else
+                    {
+                        AppendField("slot.fileMissing", "1");
+                    }
+                }
+                catch
+                {
+                    AppendField("slot.fileInvalid", "1");
+                }
+            }
+        }
+
+        return Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+    }
+
+    private static void WriteTextAtomic(string path, string content)
+    {
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var tmpPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            using (var fs = new FileStream(tmpPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+            {
+                writer.Write(content);
+                writer.Flush();
+                fs.Flush(flushToDisk: true);
+            }
+
+            if (File.Exists(path))
+            {
+                File.Replace(tmpPath, path, destinationBackupFileName: null);
+            }
+            else
+            {
+                File.Move(tmpPath, path);
+            }
+        }
+        finally
+        {
+            if (File.Exists(tmpPath))
+            {
+                try { File.Delete(tmpPath); } catch { }
+            }
+        }
     }
 }

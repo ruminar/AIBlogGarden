@@ -18,12 +18,13 @@ public enum AppSection
     Illustrations,
     Preview,
     NotePublish,
+    Schedule,
     Series,
     Assets,
     Settings
 }
 
-public sealed class MainViewModel : ObservableObject
+public sealed partial class MainViewModel : ObservableObject
 {
     public PortablePathService Paths { get; }
     public ISecretStore SecretStore { get; }
@@ -54,6 +55,7 @@ public sealed class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsIllustrationsActive));
                 OnPropertyChanged(nameof(IsPreviewActive));
                 OnPropertyChanged(nameof(IsNotePublishActive));
+                OnPropertyChanged(nameof(IsScheduleActive));
                 OnPropertyChanged(nameof(IsSeriesActive));
                 OnPropertyChanged(nameof(IsAssetsActive));
                 OnPropertyChanged(nameof(IsSettingsActive));
@@ -66,6 +68,10 @@ public sealed class MainViewModel : ObservableObject
                 {
                     RebuildSlotReferenceSelectors();
                 }
+                else if (value == AppSection.Schedule)
+                {
+                    RefreshScheduleAndHistoryCollections();
+                }
             }
         }
     }
@@ -74,6 +80,7 @@ public sealed class MainViewModel : ObservableObject
     public bool IsIllustrationsActive => ActiveSection == AppSection.Illustrations;
     public bool IsPreviewActive => ActiveSection == AppSection.Preview;
     public bool IsNotePublishActive => ActiveSection == AppSection.NotePublish;
+    public bool IsScheduleActive => ActiveSection == AppSection.Schedule;
     public bool IsSeriesActive => ActiveSection == AppSection.Series;
     public bool IsAssetsActive => ActiveSection == AppSection.Assets;
     public bool IsSettingsActive => ActiveSection == AppSection.Settings;
@@ -580,7 +587,11 @@ public sealed class MainViewModel : ObservableObject
     {
     }
 
-    public MainViewModel(PortablePathService paths, bool readOnlyProbe = false)
+    public MainViewModel(
+        PortablePathService paths,
+        bool readOnlyProbe = false,
+        Func<Microsoft.Web.WebView2.Wpf.WebView2?>? autoPublishWebViewProvider = null,
+        INoteBrowserAutomation? browserAutomationOverride = null)
     {
         IsReadOnlyProbe = readOnlyProbe;
         Paths = paths;
@@ -594,6 +605,8 @@ public sealed class MainViewModel : ObservableObject
 
         Settings = Repository.LoadSettings(readOnly: readOnlyProbe);
         NoteBrowserUrl = Settings.NoteNewArticleUrl;
+
+        InitializePublishingAutomation(autoPublishWebViewProvider, browserAutomationOverride);
 
         NavigateCommand = new RelayCommand(p =>
         {
@@ -728,6 +741,7 @@ public sealed class MainViewModel : ObservableObject
 
         SelectedSeries = SeriesList.FirstOrDefault();
         SelectedReferenceAsset = ReferenceAssets.FirstOrDefault();
+        LoadPublishingAutomationData();
     }
 
     private void RebuildSeriesDropdownOptions()
@@ -925,6 +939,8 @@ public sealed class MainViewModel : ObservableObject
 
         var series = SeriesList.FirstOrDefault(s => s.Id == SelectedArticle.SeriesId);
         Repository.SaveArticle(SelectedArticle, series, Settings.AutoExportMarkdownOnSave);
+
+        NotifySchedulerOfCurrentArticleEdit(SelectedArticle);
 
         // Refresh sidebar display ordering/title
         var idx = FilteredArticles.IndexOf(SelectedArticle);

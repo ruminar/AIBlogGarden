@@ -74,8 +74,73 @@
             <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
+                        <!-- Automated Publishing & Timer Schedule Panel -->
+                        <Border Background="#F0FDF4" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="🤖 自動投稿・タイマー予約" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,6" />
+
+                                <TextBlock Text="投稿モード" Style="{StaticResource FieldLabelStyle}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <RadioButton Content="下書き保存"
+                                                 IsChecked="{Binding AutoPublishTargetMode, Converter={StaticResource EnumEquals}, ConverterParameter=Draft}"
+                                                 Margin="0,0,14,0" FontSize="12" />
+                                    <RadioButton Content="公開投稿"
+                                                 IsChecked="{Binding AutoPublishTargetMode, Converter={StaticResource EnumEquals}, ConverterParameter=Publish}"
+                                                 FontSize="12" FontWeight="SemiBold" />
+                                </StackPanel>
+
+                                <TextBlock Text="タグ決定方式" Style="{StaticResource FieldLabelStyle}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <RadioButton Content="ユーザー指定"
+                                                 IsChecked="{Binding AutoPublishTagMode, Converter={StaticResource EnumEquals}, ConverterParameter=UserSpecified}"
+                                                 Margin="0,0,14,0" FontSize="12" />
+                                    <RadioButton Content="AI自動決定"
+                                                 IsChecked="{Binding AutoPublishTagMode, Converter={StaticResource EnumEquals}, ConverterParameter=AiAuto}"
+                                                 FontSize="12" />
+                                </StackPanel>
+
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="🤖 今すぐ自動投稿"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Padding="10,6"
+                                            FontSize="12"
+                                            Command="{Binding RunImmediateAutoPublishCommand}"
+                                            Margin="0,0,6,6"
+                                            ToolTip="重複チェック・タグ確定・本文/画像/順序/キャプション検証を行ってから自動投稿します" />
+                                    <Button Content="📝 投稿済み台帳へ記録"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Padding="9,6"
+                                            FontSize="11.5"
+                                            Command="{Binding RecordCurrentArticleAsPublishedCommand}"
+                                            Margin="0,0,0,6"
+                                            ToolTip="半自動投稿で公開した記事を重複警告用の台帳へ記録します" />
+                                </WrapPanel>
+
+                                <!-- Draft tag unapplied notice -->
+                                <Border Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,8"
+                                        Visibility="{Binding HasAutoPublishDraftTagNotice, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding AutoPublishDraftTagNotice}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
+                                </Border>
+
+                                <TextBlock Text="⏰ タイマー投稿予約（登録時に重複チェック＆タグ確定）" Style="{StaticResource FieldLabelStyle}" />
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="74" />
+                                    </Grid.ColumnDefinitions>
+                                    <DatePicker Grid.Column="0" SelectedDate="{Binding ScheduleDate, Mode=TwoWay}" />
+                                    <TextBox Grid.Column="2" Text="{Binding ScheduleTimeText, UpdateSourceTrigger=PropertyChanged}" ToolTip="HH:mm 例: 19:00" />
+                                </Grid>
+                                <Button Content="⏰ この日時でタイマー予約を登録"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding ScheduleCurrentArticleCommand}"
+                                        HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                        </Border>
+
                         <Border Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
-                            <TextBlock Text="⚠ 公開操作は人間が行います&#x0a;本文反映時は {{ILLUSTRATION:id}} マーカーを残します。各イラストの「コピー」で該当マーカーをハイライト検索し、手動で画像へ差し替えた後、「投稿前確認」で残存がないか確認してください。"
+                            <TextBlock Text="⚠ 半自動投稿（従来機能）: 公開操作は人間が行います&#x0a;本文反映時は {{ILLUSTRATION:id}} マーカーを残します。各イラストの「コピー」で該当マーカーをハイライト検索し、手動で画像へ差し替えた後、「投稿前確認」で残存がないか確認してください。"
                                        FontSize="11.5"
                                        TextWrapping="Wrap"
                                        Foreground="#92400E" />

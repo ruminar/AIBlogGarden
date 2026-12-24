@@ -155,7 +155,21 @@ public sealed partial class ArticleMarkdownService
     public static string BuildNoteClipboardHtml(BlogArticle article)
     {
         var withMarkers = PrepareNoteMarkdownCore(article);
-        var normalized = NormalizeBlockquotesForNote(withMarkers, forHtmlRendering: true);
+        return BuildNoteClipboardHtmlFromMarkdownSegment(withMarkers);
+    }
+
+    /// <summary>
+    /// Converts a single Markdown text segment into note.com ProseMirror-compatible HTML
+    /// (flattening nested blockquote lists/headings and normalizing h1/h4-h6).
+    /// </summary>
+    public static string BuildNoteClipboardHtmlFromMarkdownSegment(string markdownSegment)
+    {
+        if (string.IsNullOrWhiteSpace(markdownSegment))
+        {
+            return string.Empty;
+        }
+
+        var normalized = NormalizeBlockquotesForNote(markdownSegment, forHtmlRendering: true);
         var html = Markdown.ToHtml(normalized, NoteClipboardPipeline);
 
         // note.com editor body supports h2 (大見出し) and h3 (小見出し); normalize h1/h4-h6 cleanly
@@ -164,6 +178,473 @@ public sealed partial class ArticleMarkdownService
         html = H4To6OpenRegex().Replace(html, "<h3>");
         html = H4To6CloseRegex().Replace(html, "</h3>");
         return html.Trim();
+    }
+
+    /// <summary>
+    /// Builds an ordered verification model of expected title, eyecatch, body text paragraphs
+    /// (after legitimate Markdown->note HTML conversion), and inline images with captions.
+    /// Reports any missing/ungenerated illustration assets in MissingAssetErrors.
+    /// </summary>
+    public NoteExpectedVerificationModel BuildNoteExpectedVerificationModel(BlogArticle article)
+    {
+        var model = new NoteExpectedVerificationModel
+        {
+            ExpectedTitle = (article.Title ?? string.Empty).Trim()
+        };
+
+        if (string.IsNullOrWhiteSpace(model.ExpectedTitle))
+        {
+            model.MissingAssetErrors.Add("記事タイトルが空です。");
+        }
+
+        var slotMap = article.Illustrations
+            .GroupBy(s => s.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var eyecatchSlot = article.Illustrations.FirstOrDefault(s => s.IsEyecatch);
+        if (eyecatchSlot is not null)
+        {
+            if (string.IsNullOrWhiteSpace(eyecatchSlot.SelectedImageRelativePath))
+            {
+                model.MissingAssetErrors.Add($"見出し画像（アイキャッチ）「{eyecatchSlot.Title}」の画像が未生成です。");
+            }
+            else
+            {
+                var absPath = _paths.ResolveArticleRelativePath(article.FolderName, eyecatchSlot.SelectedImageRelativePath);
+                if (!File.Exists(absPath))
+                {
+                    model.MissingAssetErrors.Add($"見出し画像（アイキャッチ）「{eyecatchSlot.Title}」のファイルが見つかりません: {eyecatchSlot.SelectedImageRelativePath}");
+                }
+                else
+                {
+                    model.Eyecatch = new NoteExpectedInlineImage
+                    {
+                        SlotId = eyecatchSlot.Id,
+                        Title = eyecatchSlot.Title,
+                        AbsoluteImagePath = absPath,
+                        Caption = (eyecatchSlot.Caption ?? string.Empty).Trim()
+                    };
+                }
+            }
+        }
+
+        var body = (article.BodyMarkdown ?? string.Empty).Replace("\r\n", "\n");
+        var referencedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var lastIndex = 0;
+
+        void AppendMarkdownTextSegments(string markdownSlice)
+        {
+            if (string.IsNullOrWhiteSpace(markdownSlice))
+            {
+                return;
+            }
+
+            var html = BuildNoteClipboardHtmlFromMarkdownSegment(markdownSlice);
+            foreach (var para in ExtractPlainTextParagraphsFromNoteHtml(html))
+            {
+                var norm = NormalizeForStrictComparison(para);
+                if (!string.IsNullOrEmpty(norm))
+                {
+                    model.ExpectedSegments.Add(new NoteExpectedSegment
+                    {
+                        Kind = NoteDomSegmentKind.TextParagraph,
+                        RawText = para,
+                        NormalizedText = norm
+                    });
+                }
+            }
+        }
+
+        foreach (Match match in MarkerRegex().Matches(body))
+        {
+            if (match.Index > lastIndex)
+            {
+                AppendMarkdownTextSegments(body[lastIndex..match.Index].Trim());
+            }
+
+            var slotId = match.Groups[1].Value;
+            referencedIds.Add(slotId);
+
+            if (!slotMap.TryGetValue(slotId, out var slot))
+            {
+                model.MissingAssetErrors.Add($"本文中のマーカー {match.Value} に対応するイラスト枠が登録されていません。");
+            }
+            else if (!slot.IsEyecatch)
+            {
+                if (string.IsNullOrWhiteSpace(slot.SelectedImageRelativePath))
+                {
+                    model.MissingAssetErrors.Add($"本文挿絵「{slot.Title}」({match.Value}) の画像が未生成です。");
+                }
+                else
+                {
+                    var absPath = _paths.ResolveArticleRelativePath(article.FolderName, slot.SelectedImageRelativePath);
+                    if (!File.Exists(absPath))
+                    {
+                        model.MissingAssetErrors.Add($"本文挿絵「{slot.Title}」({match.Value}) の画像ファイルが見つかりません: {slot.SelectedImageRelativePath}");
+                    }
+                    else
+                    {
+                        model.ExpectedSegments.Add(new NoteExpectedSegment
+                        {
+                            Kind = NoteDomSegmentKind.InlineImage,
+                            Image = new NoteExpectedInlineImage
+                            {
+                                SlotId = slot.Id,
+                                Title = slot.Title,
+                                AbsoluteImagePath = absPath,
+                                Caption = (slot.Caption ?? string.Empty).Trim()
+                            }
+                        });
+                    }
+                }
+            }
+
+            lastIndex = match.Index + match.Length;
+        }
+
+        if (lastIndex < body.Length)
+        {
+            AppendMarkdownTextSegments(body[lastIndex..].Trim());
+        }
+
+        // Include non-eyecatch generated illustrations that have no explicit marker in BodyMarkdown (consistent with BuildNoteContentBlocks)
+        foreach (var orphan in article.Illustrations.Where(s => !s.IsEyecatch).OrderBy(s => s.Order))
+        {
+            if (referencedIds.Contains(orphan.Id) || string.IsNullOrWhiteSpace(orphan.SelectedImageRelativePath))
+            {
+                continue;
+            }
+
+            var absPath = _paths.ResolveArticleRelativePath(article.FolderName, orphan.SelectedImageRelativePath);
+            if (!File.Exists(absPath))
+            {
+                model.MissingAssetErrors.Add($"本文挿絵「{orphan.Title}」の画像ファイルが見つかりません: {orphan.SelectedImageRelativePath}");
+                continue;
+            }
+
+            model.ExpectedSegments.Add(new NoteExpectedSegment
+            {
+                Kind = NoteDomSegmentKind.InlineImage,
+                Image = new NoteExpectedInlineImage
+                {
+                    SlotId = orphan.Id,
+                    Title = orphan.Title,
+                    AbsoluteImagePath = absPath,
+                    Caption = (orphan.Caption ?? string.Empty).Trim()
+                }
+            });
+        }
+
+        if (!model.ExpectedSegments.Any(s => s.Kind == NoteDomSegmentKind.TextParagraph))
+        {
+            model.MissingAssetErrors.Add("記事本文が空です。");
+        }
+
+        return model;
+    }
+
+    /// <summary>
+    /// Builds ordered text+image blocks for automated body insertion, excluding eyecatch images
+    /// (which are uploaded separately to the eyecatch header slot).
+    /// </summary>
+    public List<NoteContentBlock> BuildNoteBodyBlocksExcludingEyecatch(BlogArticle article)
+    {
+        var blocks = new List<NoteContentBlock>();
+        var slotMap = article.Illustrations
+            .GroupBy(s => s.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var body = (article.BodyMarkdown ?? string.Empty).Replace("\r\n", "\n");
+        var referencedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var lastIndex = 0;
+
+        foreach (Match match in MarkerRegex().Matches(body))
+        {
+            if (match.Index > lastIndex)
+            {
+                var slice = body[lastIndex..match.Index].Trim();
+                if (!string.IsNullOrWhiteSpace(slice))
+                {
+                    blocks.Add(new NoteContentBlock
+                    {
+                        Kind = NoteContentBlockKind.MarkdownText,
+                        Text = slice
+                    });
+                }
+            }
+
+            var slotId = match.Groups[1].Value;
+            referencedIds.Add(slotId);
+            if (slotMap.TryGetValue(slotId, out var slot) && !slot.IsEyecatch &&
+                !string.IsNullOrWhiteSpace(slot.SelectedImageRelativePath))
+            {
+                var absPath = _paths.ResolveArticleRelativePath(article.FolderName, slot.SelectedImageRelativePath);
+                if (File.Exists(absPath))
+                {
+                    blocks.Add(new NoteContentBlock
+                    {
+                        Kind = NoteContentBlockKind.Image,
+                        AbsoluteImagePath = absPath,
+                        Caption = slot.Caption,
+                        SlotId = slot.Id
+                    });
+                }
+            }
+
+            lastIndex = match.Index + match.Length;
+        }
+
+        if (lastIndex < body.Length)
+        {
+            var trailing = body[lastIndex..].Trim();
+            if (!string.IsNullOrWhiteSpace(trailing))
+            {
+                blocks.Add(new NoteContentBlock
+                {
+                    Kind = NoteContentBlockKind.MarkdownText,
+                    Text = trailing
+                });
+            }
+        }
+
+        foreach (var orphan in article.Illustrations.Where(s => !s.IsEyecatch).OrderBy(s => s.Order))
+        {
+            if (referencedIds.Contains(orphan.Id) || string.IsNullOrWhiteSpace(orphan.SelectedImageRelativePath))
+            {
+                continue;
+            }
+
+            var absPath = _paths.ResolveArticleRelativePath(article.FolderName, orphan.SelectedImageRelativePath);
+            if (File.Exists(absPath))
+            {
+                blocks.Add(new NoteContentBlock
+                {
+                    Kind = NoteContentBlockKind.Image,
+                    AbsoluteImagePath = absPath,
+                    Caption = orphan.Caption,
+                    SlotId = orphan.Id
+                });
+            }
+        }
+
+        return blocks;
+    }
+
+    /// <summary>
+    /// Strictly validates the note.com editor DOM snapshot before submitting draft/publish:
+    /// - Title exact match (normalized)
+    /// - Zero remaining {{ILLUSTRATION:id}} markers
+    /// - Eyecatch loaded if expected
+    /// - Exact inline image count, loaded state, non-blob URL, and caption match
+    /// - Exact body text match per inter-image chunk (tolerates legitimate Markdown->note formatting
+    ///   conversion, but strictly rejects ANY text omission, duplication, or image insertion order mismatch)
+    /// </summary>
+    public static NotePreSubmitValidationResult ValidateEditorSnapshot(
+        NoteExpectedVerificationModel expected,
+        NoteEditorDomSnapshot actual,
+        BlogArticle article)
+    {
+        var result = new NotePreSubmitValidationResult();
+
+        if (!actual.HasEditor)
+        {
+            result.Errors.Add("noteの本文エディタが検出できませんでした。");
+            return result;
+        }
+
+        if (!actual.HasTitle ||
+            !string.Equals(NormalizeForStrictComparison(actual.TitleText), NormalizeForStrictComparison(expected.ExpectedTitle), StringComparison.Ordinal))
+        {
+            result.Errors.Add($"記事タイトルが一致しません（期待: 「{expected.ExpectedTitle}」 / 実際: 「{actual.TitleText}」）。");
+        }
+
+        var remainingMarkers = FindRemainingMarkers(actual.RawBodyText, article);
+        if (remainingMarkers.Count > 0)
+        {
+            result.Errors.Add($"本文中に未置換のイラスト挿入マーカーが {remainingMarkers.Count} 件残っています: {string.Join(", ", remainingMarkers.Select(m => m.MarkerToken))}");
+        }
+
+        if (expected.Eyecatch is not null)
+        {
+            if (!actual.HasEyecatchImage)
+            {
+                result.Errors.Add($"見出し画像（アイキャッチ）「{expected.Eyecatch.Title}」がエディタへ反映されていません。");
+            }
+            else if (!actual.EyecatchLoaded)
+            {
+                result.Errors.Add($"見出し画像（アイキャッチ）「{expected.Eyecatch.Title}」の読み込みが完了していません。");
+            }
+        }
+
+        // Partition expected and actual segments by InlineImage boundaries to strictly check:
+        // (1) image count, (2) image loading & captions, (3) exact text content & order around every image.
+        var (expectedImages, expectedChunks) = SplitExpectedIntoImageChunks(expected.ExpectedSegments);
+        var (actualImages, actualChunks) = SplitActualIntoImageChunks(actual.BodySegments);
+
+        if (actualImages.Count != expectedImages.Count)
+        {
+            result.Errors.Add($"本文中の挿絵件数が一致しません（期待: {expectedImages.Count}件 / 実際: {actualImages.Count}件）。");
+        }
+        else
+        {
+            for (int i = 0; i < expectedImages.Count; i++)
+            {
+                var expImg = expectedImages[i];
+                var actImg = actualImages[i];
+
+                if (!actImg.ImageLoaded || actImg.IsTemporaryBlob)
+                {
+                    result.Errors.Add($"本文挿絵 {i + 1}枚目（「{expImg.Title}」）のアップロードまたは読み込みが完了していません。");
+                }
+
+                if (!string.IsNullOrWhiteSpace(expImg.Caption))
+                {
+                    var expCap = NormalizeForStrictComparison(expImg.Caption);
+                    var actCap = NormalizeForStrictComparison(actImg.Caption);
+                    if (!string.Equals(expCap, actCap, StringComparison.Ordinal))
+                    {
+                        result.Errors.Add($"本文挿絵 {i + 1}枚目（「{expImg.Title}」）のキャプションが一致しません（期待: 「{expImg.Caption}」 / 実際: 「{actImg.Caption}」）。");
+                    }
+                }
+            }
+
+            // Strictly verify every text chunk between images (detects omission, duplication, and image order drift)
+            for (int c = 0; c < expectedChunks.Count; c++)
+            {
+                var expChunk = expectedChunks[c];
+                var actChunk = actualChunks[c];
+
+                if (!string.Equals(expChunk, actChunk, StringComparison.Ordinal))
+                {
+                    var positionLabel = expectedImages.Count == 0
+                        ? "本文全体"
+                        : c == 0
+                            ? "1枚目の挿絵より前の本文"
+                            : c == expectedImages.Count
+                                ? $"{expectedImages.Count}枚目の挿絵より後の本文"
+                                : $"{c}枚目と{c + 1}枚目の挿絵の間の本文";
+
+                    if (actChunk.Length < expChunk.Length)
+                    {
+                        result.Errors.Add($"{positionLabel}に本文の欠落または挿入位置のずれを検出しました（期待 {expChunk.Length}文字 / 実際 {actChunk.Length}文字）。");
+                    }
+                    else if (actChunk.Length > expChunk.Length)
+                    {
+                        result.Errors.Add($"{positionLabel}に本文の重複または余分な文字列（または挿入位置のずれ）を検出しました（期待 {expChunk.Length}文字 / 実際 {actChunk.Length}文字）。");
+                    }
+                    else
+                    {
+                        result.Errors.Add($"{positionLabel}の内容が期待本文と一致しません。");
+                    }
+                }
+            }
+        }
+
+        // Also validate overall concatenated text even if image count differed so body omissions are reported clearly
+        if (actualImages.Count != expectedImages.Count)
+        {
+            var allExpectedText = NormalizeForStrictComparison(string.Join(" ", expectedChunks));
+            var allActualText = NormalizeForStrictComparison(string.Join(" ", actualChunks));
+            if (!string.Equals(allExpectedText, allActualText, StringComparison.Ordinal))
+            {
+                result.Errors.Add($"本文テキストに欠落または重複があります（期待 {allExpectedText.Length}文字 / 実際 {allActualText.Length}文字）。");
+            }
+        }
+
+        return result;
+    }
+
+    public static List<string> ExtractPlainTextParagraphsFromNoteHtml(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+        {
+            return [];
+        }
+
+        // Split by HTML block boundaries while keeping text content inside paragraphs/headings/list items/blockquotes
+        var withBreaks = HtmlBrRegex().Replace(html, "\n");
+        withBreaks = HtmlBlockBoundaryRegex().Replace(withBreaks, "\n\n");
+        var stripped = HtmlTagRegex().Replace(withBreaks, string.Empty);
+        var decoded = WebUtility.HtmlDecode(stripped).Replace("\r\n", "\n");
+
+        var paragraphs = new List<string>();
+        foreach (var raw in decoded.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = raw.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed))
+            {
+                paragraphs.Add(trimmed);
+            }
+        }
+        return paragraphs;
+    }
+
+    public static string NormalizeForStrictComparison(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        // Unicode NFKC normalizes full/half-width punctuation (e.g. "1." vs "1．"),
+        // while keeping every actual character intact and collapsing layout whitespace differences only.
+        var nfkc = text.Normalize(NormalizationForm.FormKC);
+        var noZeroWidth = ZeroWidthRegex().Replace(nfkc, string.Empty);
+        return WhitespaceCollapseRegex().Replace(noZeroWidth, " ").Trim();
+    }
+
+    private static (List<NoteExpectedInlineImage> Images, List<string> TextChunks) SplitExpectedIntoImageChunks(
+        List<NoteExpectedSegment> segments)
+    {
+        var images = new List<NoteExpectedInlineImage>();
+        var chunks = new List<string>();
+        var currentTexts = new List<string>();
+
+        foreach (var seg in segments)
+        {
+            if (seg.Kind == NoteDomSegmentKind.InlineImage && seg.Image is not null)
+            {
+                chunks.Add(NormalizeForStrictComparison(string.Join(" ", currentTexts)));
+                currentTexts.Clear();
+                images.Add(seg.Image);
+            }
+            else if (seg.Kind == NoteDomSegmentKind.TextParagraph && !string.IsNullOrWhiteSpace(seg.NormalizedText))
+            {
+                currentTexts.Add(seg.NormalizedText);
+            }
+        }
+
+        chunks.Add(NormalizeForStrictComparison(string.Join(" ", currentTexts)));
+        return (images, chunks);
+    }
+
+    private static (List<NoteDomSegment> Images, List<string> TextChunks) SplitActualIntoImageChunks(
+        List<NoteDomSegment> segments)
+    {
+        var images = new List<NoteDomSegment>();
+        var chunks = new List<string>();
+        var currentTexts = new List<string>();
+
+        foreach (var seg in segments)
+        {
+            if (seg.Kind == NoteDomSegmentKind.InlineImage)
+            {
+                chunks.Add(NormalizeForStrictComparison(string.Join(" ", currentTexts)));
+                currentTexts.Clear();
+                images.Add(seg);
+            }
+            else if (seg.Kind == NoteDomSegmentKind.TextParagraph)
+            {
+                var norm = NormalizeForStrictComparison(seg.Text);
+                if (!string.IsNullOrWhiteSpace(norm))
+                {
+                    currentTexts.Add(norm);
+                }
+            }
+        }
+
+        chunks.Add(NormalizeForStrictComparison(string.Join(" ", currentTexts)));
+        return (images, chunks);
     }
 
     /// <summary>
@@ -833,4 +1314,19 @@ public sealed partial class ArticleMarkdownService
 
     [GeneratedRegex(@"</h[4-6]>", RegexOptions.IgnoreCase)]
     private static partial Regex H4To6CloseRegex();
+
+    [GeneratedRegex(@"<br\s*/?>", RegexOptions.IgnoreCase)]
+    private static partial Regex HtmlBrRegex();
+
+    [GeneratedRegex(@"</?(?:p|div|h[1-6]|li|ul|ol|blockquote|pre|hr|tr|td|th|figure|figcaption)\b[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex HtmlBlockBoundaryRegex();
+
+    [GeneratedRegex(@"<[^>]+>")]
+    private static partial Regex HtmlTagRegex();
+
+    [GeneratedRegex(@"[\u200B-\u200D\uFEFF]")]
+    private static partial Regex ZeroWidthRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhitespaceCollapseRegex();
 }

@@ -243,9 +243,9 @@ public sealed class AutoUpdateTests : IDisposable
     [Fact]
     public async Task VersionComparison_AndManifest_AreConsistentForZeroMajorReleases()
     {
-        Assert.Equal("0.1.0", UpdatePackage.CurrentVersion(typeof(UpdatePackage).Assembly));
-        Assert.Equal("0.1.0", UpdatePackage.CurrentVersion(typeof(InstallationUpdater).Assembly));
-        Assert.Equal(new Version(0, 1, 0), UpdatePackage.ParseVersion("0.1.0"));
+        Assert.Equal("0.1.1", UpdatePackage.CurrentVersion(typeof(UpdatePackage).Assembly));
+        Assert.Equal("0.1.1", UpdatePackage.CurrentVersion(typeof(InstallationUpdater).Assembly));
+        Assert.Equal(new Version(0, 1, 1), UpdatePackage.ParseVersion("0.1.1"));
 
         using var rsa = RSA.Create(2048);
         var pub = Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo());

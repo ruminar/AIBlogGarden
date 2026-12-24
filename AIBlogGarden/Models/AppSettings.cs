@@ -24,6 +24,8 @@ public sealed class PanelWidths
     public double? NoteQuickAssist { get; set; }
     public double? SeriesList { get; set; }
     public double? ReferenceAssetDetails { get; set; }
+    public double? ScheduleList { get; set; }
+    public double? PublishedHistoryList { get; set; }
 }
 
 public sealed class AppSettings
@@ -102,4 +104,27 @@ public sealed class AppSettings
     public bool AutoExportMarkdownOnSave { get; set; } = true;
 
     public bool CheckUpdatesOnStartup { get; set; } = true;
+
+    // Auto-publish, timer schedule, and duplicate warning settings
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public PublishTargetMode DefaultAutoPublishMode { get; set; } = PublishTargetMode.Draft;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public TagSelectionMode DefaultAutoTagMode { get; set; } = TagSelectionMode.UserSpecified;
+
+    public int MaxAutoTags { get; set; } = 5;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public MissedSchedulePolicy MissedSchedulePolicy { get; set; } = MissedSchedulePolicy.HoldAsMissed;
+
+    /// <summary>
+    /// Grace window in minutes for startup / sleep-resume missed schedule detection (default: 15, 0 allowed).
+    /// </summary>
+    public int MissedScheduleGraceMinutes { get; set; } = 15;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public DuplicateCheckMode DuplicateCheckMode { get; set; } = DuplicateCheckMode.LocalAndAi;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public DuplicateCheckSensitivity DuplicateCheckSensitivity { get; set; } = DuplicateCheckSensitivity.Standard;
 }
