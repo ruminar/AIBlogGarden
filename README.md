@@ -27,14 +27,16 @@ Google AI Pro サブスクリプション枠を利用する **Antigravity CLI（
 4. **本文＋イラスト統合プレビュー＆アプリ不要のローカル保存**
    - 内蔵 WebView2（仮想ホストマッピング方式・サイズ制限なし）で完成プレビューを確認できます。
    - 保存時に標準 Markdown（`article.md`）と単体 HTML（`preview.html`）を自動出力するため、アプリがなくても記事と画像をそのまま活用できます。
-5. **note.com 投稿支援（公開は人間が実施）**
-   - 内蔵ブラウザ（ログイン状態もポータブル保存）で note.com 編集画面を開き、タイトル・本文（`{{ILLUSTRATION:id}}` マーカー維持、引用・箇条書き等に対応）を反映できます。
-   - イラストコピー時に WebView2 標準検索で対応マーカーをハイライト表示し、対応するキャプションも別欄へ表示します（クリップボードは上書きしません）。
-   - **「✅ 投稿前確認」** で編集画面内の未置換マーカー残存を読み取り専用で確認できます。**公開・下書き保存ボタンの自動押下は行いません。**
-6. **連載記事対応（世界観・キャラクター・過去記事の引き継ぎ）**
-   - 連載プロジェクトごとに「世界観・舞台設定」「文体・イラスト共通テイスト」「登場キャラクター設定」「連載共通の参考画像」を管理できます。
-7. **パネルの幅調整（記憶・復元）**
-   - 記事一覧サイドバーや note 投稿支援の補助欄、各画面の左右仕切りをドラッグまたはキーボード（Tab＋左右矢印キー）で幅調整できます。変更した幅は `data/config/settings.json` に保存され、次回起動時に復元されます。
+5. **note.com 投稿支援（画像込み一括反映・タグ設定支援・記事別URL自動遷移）**
+   - 内蔵ブラウザ（ログイン状態もポータブル保存）で note.com 編集画面を開き、既存本文を確実にクリアしたうえで **タイトル・見出し画像・本文・挿絵・キャプションを一括反映** し、整合性を自動チェックします。note 本来の **「下書き保存」「公開に進む」ボタンの挙動は一切変更しません**。
+   - 記事の状態に応じて公開済みページ・下書き編集ページ・新規作成（`/new`）を自動で表示し、note 側で下書きが削除されていた場合も検知して `/new` へ自動復帰します。
+   - **「1. 記事作成」「4. note投稿支援」「5. 予約・投稿管理」** で共通のタグ設定 UI（チップ削除・手動追加・**`✨ AIで設定支援`**）を利用できます。
+6. **タイマー公開予約 & 投稿済み記事の重複警告（「5. 予約・投稿管理」）**
+   - note に下書き保存した記事を選び、設定日時に公開へ切り替えるタイマー予約に対応しています（予約実行時は AI を呼ばず、確定済みタグとサーバー API による公開完了確認で安全に公開します）。
+   - 投稿済み記事台帳（タイトル・要約・タグ・日時・URL のみ保持）および他の予約記事と比較する **類似記事の重複チェック** と、二重送信防止ロック・多重起動検知を備えています。
+7. **ダークモード対応 & 連載記事管理・パネル幅記憶**
+   - 設定画面で外観テーマを **システム（Windows 連動）/ ライト / ダーク** から即時切替できます（完成プレビュー HTML やウィンドウタイトルバーも連動）。
+   - 連載プロジェクトごとの世界観・キャラ設定・参考画像の引き継ぎや、各画面の仕切りドラッグ幅調整の記憶・復元に対応しています。
 8. **厳格なサブスクリプション枠保護 & 専用 CLI 作業領域**
    - **無断で従量課金 API へ切り替えません。** 未ログイン・クォータ上限・エラー時もエラー停止し、子プロセス環境から API キー環境変数を除外します。
    - `agy` の作業ディレクトリは常に `data/cli-workspace/<job>/` に限定されます。
@@ -127,12 +129,15 @@ It uses **Antigravity CLI (`agy`)** by default so you can write articles and gen
    - Requires explicit user approval before generating images via Antigravity CLI's built-in Nano Banana generator, supporting multiple reusable reference images (character sheets, style guides) and version history (`v1`, `v2`, ...).
 3. **Standalone Local Storage & Integrated Preview**
    - Renders full article + illustration previews in an embedded WebView2 (virtual host mapping, no HTML size limit) and exports standalone `article.md` and `preview.html` files usable without the app.
-4. **note.com Publishing Assistant (Human-in-the-Loop)**
-   - Embeds note.com in a portable WebView2 browser profile, reflects title and body while keeping `{{ILLUSTRATION:id}}` markers, highlights matching markers via WebView2 Find on image copy, displays the matching caption in a copyable box without overwriting the clipboard, and provides a read-only **Pre-Publish Check** to detect any remaining markers. **Publishing is always performed manually by the user.**
-5. **Series Continuity**
-   - Manage world-building notes, character profiles, tone/style guidelines, shared reference assets, and past episode summaries per series.
-6. **Resizable Split Panels**
-   - Drag or keyboard-adjust panel dividers across views; widths are saved per view in `data/config/settings.json` and restored on next launch.
+4. **note.com Publishing Assistant (One-Click Text + Image Reflection & Smart URL Routing)**
+   - Embeds note.com in a portable WebView2 browser profile and reflects the full article (title, eyecatch image, Markdown body, inline images, and captions) with automatic post-reflection integrity verification while leaving note.com's own Save Draft / Publish buttons completely untouched.
+   - Automatically opens the published page, saved draft page, or `/new` editor based on article status—and detects deleted drafts on note.com to recover cleanly to `/new`.
+   - Includes a unified hashtag chip editor with **`AI Tag Assist`** synced across the Editor, note Assist, and Schedule screens.
+5. **Scheduled Draft-to-Publish & Duplicate Article Warning**
+   - Schedule saved note drafts for timed publication with finalized tags, server-side publish confirmation, duplicate-article warnings (comparing against the metadata-only published ledger and other scheduled jobs), and anti-double-submit locking.
+6. **Dark Mode, Series Continuity & Resizable Split Panels**
+   - Switch between **System / Light / Dark** themes live (including Windows titlebar and integrated HTML preview).
+   - Manage world-building notes, character profiles, shared reference assets, past episode summaries, and saved per-view panel widths.
 7. **Strict Subscription Protection & Isolated CLI Workspace**
    - Never silently falls back to pay-as-you-go APIs on auth/quota/runtime errors. `agy` always executes inside an isolated `data/cli-workspace/<job>/` directory.
 8. **Signed Auto-Updates with Probe & Automatic Rollback**
