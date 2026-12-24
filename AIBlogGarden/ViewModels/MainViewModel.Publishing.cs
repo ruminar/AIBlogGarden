@@ -333,11 +333,10 @@ public sealed partial class MainViewModel
             article.PublishedNoteUrl = null;
             if (article.Status is ArticleStatus.DraftSavedToNote or ArticleStatus.ReflectedToBlog)
             {
-                article.Status = ArticleStatus.ReadyToPublish;
+                article.Status = DeterminePreNoteArticleStatus(article);
             }
             var series = SeriesList.FirstOrDefault(s => s.Id == article.SeriesId);
             Repository.SaveArticle(article, series, Settings.AutoExportMarkdownOnSave);
-            OnPropertyChanged(nameof(FilteredArticles));
             RefreshDraftReadyArticles();
         }
         finally
@@ -345,9 +344,22 @@ public sealed partial class MainViewModel
             _suppressScheduleEditInvalidation = false;
         }
 
-        NoteReflectionLogs.Add($"[{DateTime.Now:HH:mm:ss}] ⚠ note側で下書き（{deletedDraftUrl}）が削除されていたため、新規記事画面（/new）へ切り替えました。");
-        StatusMessage = "note側で下書きが削除されていたため、新規記事作成画面へ切り替えました。";
+        NoteReflectionLogs.Add($"[{DateTime.Now:HH:mm:ss}] ⚠ note側で下書き（{deletedDraftUrl}）が削除されていたため、ステータスを「{article.StatusDisplayName}」に戻し、新規記事画面（/new）へ切り替えました。");
+        StatusMessage = $"note側で下書きが削除されていたため、ステータスを「{article.StatusDisplayName}」に戻して新規記事画面へ切り替えました。";
         return true;
+    }
+
+    private static ArticleStatus DeterminePreNoteArticleStatus(BlogArticle article)
+    {
+        if (string.IsNullOrWhiteSpace(article.BodyMarkdown))
+        {
+            return ArticleStatus.Draft;
+        }
+        if (article.Illustrations.Any(i => string.IsNullOrWhiteSpace(i.SelectedImageRelativePath)))
+        {
+            return ArticleStatus.Illustrating;
+        }
+        return ArticleStatus.ReadyToPublish;
     }
 
     private static string NormalizeUrlForComparison(string? url) =>

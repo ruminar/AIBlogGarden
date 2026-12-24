@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using AIBlogGarden.Infrastructure;
 
 namespace AIBlogGarden.Models;
 
@@ -12,8 +13,13 @@ public enum ArticleStatus
     PublishedToNote
 }
 
-public sealed class BlogArticle
+public sealed class BlogArticle : ObservableObject
 {
+    private string _title = string.Empty;
+    private ArticleStatus _status = ArticleStatus.Draft;
+    private string? _publishedNoteUrl;
+    private DateTimeOffset _updatedAt = DateTimeOffset.Now;
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
 
     /// <summary>
@@ -21,7 +27,17 @@ public sealed class BlogArticle
     /// </summary>
     public string FolderName { get; set; } = string.Empty;
 
-    public string Title { get; set; } = string.Empty;
+    public string Title
+    {
+        get => _title;
+        set
+        {
+            if (SetProperty(ref _title, value))
+            {
+                OnPropertyChanged(nameof(DisplayTitle));
+            }
+        }
+    }
 
     /// <summary>
     /// Rough user memo / prompt describing what to write.
@@ -54,15 +70,33 @@ public sealed class BlogArticle
     public int? EpisodeNumber { get; set; }
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
-    public ArticleStatus Status { get; set; } = ArticleStatus.Draft;
+    public ArticleStatus Status
+    {
+        get => _status;
+        set
+        {
+            if (SetProperty(ref _status, value))
+            {
+                OnPropertyChanged(nameof(StatusDisplayName));
+            }
+        }
+    }
 
     public List<IllustrationSlot> Illustrations { get; set; } = [];
 
-    public string? PublishedNoteUrl { get; set; }
+    public string? PublishedNoteUrl
+    {
+        get => _publishedNoteUrl;
+        set => SetProperty(ref _publishedNoteUrl, value);
+    }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
 
-    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
+    public DateTimeOffset UpdatedAt
+    {
+        get => _updatedAt;
+        set => SetProperty(ref _updatedAt, value);
+    }
 
     [JsonIgnore]
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? "(無題の記事)" : Title;

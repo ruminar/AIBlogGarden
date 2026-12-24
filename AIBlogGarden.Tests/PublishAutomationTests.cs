@@ -730,8 +730,15 @@ public sealed class PublishAutomationTests : IDisposable
         var opt = new AIBlogGarden.ViewModels.SeriesOptionItem { SeriesId = null, DisplayName = "すべての記事" };
         Assert.Equal("すべての記事", opt.ToString());
 
-        var art = new BlogArticle { Title = "星見の魔法学院" };
+        var art = new BlogArticle { Title = "星見の魔法学院", Status = ArticleStatus.ReflectedToBlog };
         Assert.Equal("星見の魔法学院", art.ToString());
+
+        var changedProps = new List<string?>();
+        art.PropertyChanged += (_, e) => changedProps.Add(e.PropertyName);
+        art.Status = ArticleStatus.ReadyToPublish;
+        Assert.Contains(nameof(BlogArticle.Status), changedProps);
+        Assert.Contains(nameof(BlogArticle.StatusDisplayName), changedProps);
+        Assert.Equal("投稿準備完了", art.StatusDisplayName);
     }
 
     private (PortablePathService Paths, ArticleMarkdownService Markdown, WorkspaceRepository Repo) CreateWorkspace(string name)
