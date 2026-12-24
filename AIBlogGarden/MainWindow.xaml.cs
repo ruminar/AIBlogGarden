@@ -16,10 +16,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         var paths = new PortablePathService(App.PortableRootDirectory, readOnly: App.IsProbe);
-        _viewModel = new MainViewModel(
-            paths,
-            readOnlyProbe: App.IsProbe,
-            autoPublishWebViewProvider: () => AutoPublishWebView);
+        _viewModel = new MainViewModel(paths, readOnlyProbe: App.IsProbe);
         _viewModel.CheckForUpdatesHandlerAsync = () => CheckForAppUpdateAsync(automatic: false);
         DataContext = _viewModel;
 

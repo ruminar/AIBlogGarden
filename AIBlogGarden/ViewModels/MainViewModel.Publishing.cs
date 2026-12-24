@@ -261,7 +261,7 @@ public sealed partial class MainViewModel
         PublishCoordinator = new PublishExecutionCoordinator(Repository, readOnlyProbe: IsReadOnlyProbe);
         DuplicateChecker = new DuplicateCheckService(TextAiService);
         NoteBrowserAutomation = browserAutomationOverride
-            ?? new WebView2NoteBrowserAutomation(Paths, autoPublishWebViewProvider ?? (() => null));
+            ?? new WebView2NoteBrowserAutomation(Paths, autoPublishWebViewProvider);
         AutoPublishService = new NoteAutoPublishService(MarkdownService, Repository, PublishCoordinator, NoteBrowserAutomation);
         SchedulerService = new PublishSchedulerService(
             Repository,
@@ -388,6 +388,10 @@ public sealed partial class MainViewModel
     {
         SchedulerService?.Dispose();
         PublishCoordinator?.Dispose();
+        if (NoteBrowserAutomation is IDisposable disposableBrowser)
+        {
+            disposableBrowser.Dispose();
+        }
         InstanceLock?.Dispose();
     }
 

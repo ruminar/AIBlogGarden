@@ -11,18 +11,22 @@ namespace AIBlogGarden.Services;
 /// <summary>
 /// Dedicated WebView2 implementation of INoteBrowserAutomation sharing the portable data/webview2/
 /// environment (login cookies) without disturbing the user's semi-automatic NotePublishView tab.
-/// Uses standard DOM interactions and WebView2 CDP DOM.setFileInputFiles for non-interactive uploads.
+/// Uses standard DOM interactions and WebView2 CDP (Page.setInterceptFileChooserDialog /
+/// DOM.setFileInputFiles / Input.dispatchKeyEvent) for reliable non-interactive uploads and edits.
 /// </summary>
-public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
+public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation, IDisposable
 {
     private readonly PortablePathService _paths;
-    private readonly Func<WebView2?> _webViewProvider;
+    private readonly Func<WebView2?>? _externalWebViewProvider;
+    private Window? _offscreenWindow;
+    private WebView2? _ownedWebView;
     private bool _initialized;
+    private bool _disposed;
 
-    public WebView2NoteBrowserAutomation(PortablePathService paths, Func<WebView2?> webViewProvider)
+    public WebView2NoteBrowserAutomation(PortablePathService paths, Func<WebView2?>? webViewProvider = null)
     {
         _paths = paths;
-        _webViewProvider = webViewProvider;
+        _externalWebViewProvider = webViewProvider;
     }
 
     private async Task<CoreWebView2> EnsureCoreAsync(CancellationToken ct)
@@ -33,8 +37,38 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
         return await dispatcher.InvokeAsync(async () =>
         {
             ct.ThrowIfCancellationRequested();
-            var wv = _webViewProvider()
-                ?? throw new InvalidOperationException("自動投稿用WebView2ホストが初期化されていません。");
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            var wv = _externalWebViewProvider?.Invoke();
+            if (wv is null)
+            {
+                if (_ownedWebView is null)
+                {
+                    _ownedWebView = new WebView2
+                    {
+                        Width = 1280,
+                        Height = 860,
+                        Visibility = Visibility.Visible
+                    };
+                    _offscreenWindow = new Window
+                    {
+                        Title = "AIBlogGarden AutoPublish Host",
+                        Width = 1280,
+                        Height = 860,
+                        WindowStyle = WindowStyle.None,
+                        ResizeMode = ResizeMode.NoResize,
+                        ShowInTaskbar = false,
+                        ShowActivated = false,
+                        WindowStartupLocation = WindowStartupLocation.Manual,
+                        Left = -32000,
+                        Top = -32000,
+                        Content = _ownedWebView
+                    };
+                    _offscreenWindow.Show();
+                }
+
+                wv = _ownedWebView;
+            }
 
             if (!_initialized || wv.CoreWebView2 is null)
             {
@@ -45,6 +79,33 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
 
             return wv.CoreWebView2!;
         }).Task.Unwrap();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        var dispatcher = Application.Current?.Dispatcher;
+        void CloseHost()
+        {
+            try { _ownedWebView?.Dispose(); } catch { }
+            try { _offscreenWindow?.Close(); } catch { }
+            _ownedWebView = null;
+            _offscreenWindow = null;
+        }
+
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            CloseHost();
+        }
+        else
+        {
+            try { dispatcher.Invoke(CloseHost); } catch { }
+        }
     }
 
     private Task<T> OnUiAsync<T>(Func<CoreWebView2, Task<T>> action, CancellationToken ct) =>
@@ -82,71 +143,52 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
     {
         return OnUiAsync(async core =>
         {
-            var current = core.Source ?? string.Empty;
-            if (!current.StartsWith("https://note.com", StringComparison.OrdinalIgnoreCase))
+            // Must be on exact origin https://note.com (NOT editor.note.com) so same-origin
+            // fetch('/api/v2/current_user', { credentials: 'include' }) succeeds without CORS issues.
+            var currentUrl = core.Source ?? string.Empty;
+            bool isNoteMainOrigin = Uri.TryCreate(currentUrl, UriKind.Absolute, out var uri) &&
+                                    string.Equals(uri.Host, "note.com", StringComparison.OrdinalIgnoreCase);
+
+            if (!isNoteMainOrigin)
             {
-                await NavigateAndWaitAsync(core, string.IsNullOrWhiteSpace(noteBaseUrl) ? "https://note.com/notes" : noteBaseUrl, 25000, ct);
-                await Task.Delay(1200, ct);
+                var target = string.IsNullOrWhiteSpace(noteBaseUrl) ? "https://note.com/notes" : noteBaseUrl;
+                await NavigateAndWaitAsync(core, target, 25000, ct);
+                await Task.Delay(800, ct);
             }
 
-            // Use note.com's own authenticated session endpoint from within the logged-in WebView2 context,
-            // with DOM fallback to identify the logged-in user without storing or touching passwords.
-            var rawJson = await core.ExecuteScriptAsync("""
-(async () => {
-  const url = location.href || '';
-  if (url.includes('/login')) {
-    return JSON.stringify({ isLoggedIn: false, accountId: '', displayName: '', profileUrl: '' });
-  }
-  try {
-    const resp = await fetch('https://note.com/api/v2/users/me', { credentials: 'include' });
-    if (resp.ok) {
-      const json = await resp.json();
-      const d = json && (json.data || json);
-      const id = (d && (d.urlname || d.id || '')) ? String(d.urlname || d.id) : '';
-      const name = (d && (d.nickname || d.name || id)) ? String(d.nickname || d.name || id) : '';
-      if (id) {
-        return JSON.stringify({ isLoggedIn: true, accountId: id, displayName: name, profileUrl: 'https://note.com/' + id });
-      }
-    }
-  } catch (e) {}
-
-  // DOM fallback: header profile menu / avatar link
-  const profileLink = document.querySelector('a[href^="https://note.com/"][aria-label], header a[href^="/"][data-testid*="profile"], a[href*="/settings"]');
-  const loginBtn = Array.from(document.querySelectorAll('a, button')).find(el => (el.textContent || '').trim() === 'ログイン');
-  if (loginBtn && !profileLink) {
-    return JSON.stringify({ isLoggedIn: false, accountId: '', displayName: '', profileUrl: '' });
-  }
-  return JSON.stringify({ isLoggedIn: false, accountId: '', displayName: '', profileUrl: '' });
-})()
-""");
-
-            // ExecuteScriptAsync does not await async IIFE return promises in WebView2; use sync XHR / DOM fallback if needed.
-            var parsed = ParseScriptJson<NoteAccountInfo>(rawJson);
-            if (parsed is not null && (parsed.IsLoggedIn || !string.IsNullOrWhiteSpace(parsed.AccountId)))
-            {
-                return parsed;
-            }
-
-            // Synchronous WebView2 script using window.__aiblog_acct promise polling
             await core.ExecuteScriptAsync("""
 (() => {
   window.__aiblog_acct = null;
-  fetch('https://note.com/api/v2/users/me', { credentials: 'include' })
-    .then(r => r.ok ? r.json() : null)
-    .then(json => {
-      const d = json && (json.data || json);
-      const id = d && (d.urlname || d.id) ? String(d.urlname || d.id) : '';
-      const name = d && (d.nickname || d.name || id) ? String(d.nickname || d.name || id) : '';
-      window.__aiblog_acct = JSON.stringify({
-        isLoggedIn: !!id,
-        accountId: id,
-        displayName: name,
-        profileUrl: id ? ('https://note.com/' + id) : ''
-      });
-    })
-    .catch(() => {
+  (async () => {
+    const url = location.href || '';
+    if (url.includes('/login')) {
       window.__aiblog_acct = JSON.stringify({ isLoggedIn: false, accountId: '', displayName: '', profileUrl: '' });
-    });
+      return;
+    }
+
+    const endpoints = ['/api/v2/current_user', '/api/v1/current_user'];
+    for (const ep of endpoints) {
+      try {
+        const resp = await fetch(ep, { credentials: 'include' });
+        if (!resp.ok) continue;
+        const json = await resp.json();
+        const d = json && (json.data || json);
+        const id = d && (d.urlname || d.id) ? String(d.urlname || d.id) : '';
+        const name = d && (d.nickname || d.name || id) ? String(d.nickname || d.name || id) : '';
+        if (id) {
+          window.__aiblog_acct = JSON.stringify({
+            isLoggedIn: true,
+            accountId: id,
+            displayName: name,
+            profileUrl: 'https://note.com/' + id
+          });
+          return;
+        }
+      } catch (e) {}
+    }
+
+    window.__aiblog_acct = JSON.stringify({ isLoggedIn: false, accountId: '', displayName: '', profileUrl: '' });
+  })();
 })()
 """);
 
@@ -174,11 +216,13 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
     {
         return OnUiAsync(async core =>
         {
-            await NavigateAndWaitAsync(core, newArticleUrl, 30000, ct);
+            // note.com/notes/new redirects through editor.note.com/new -> editor.note.com/notes/<key>/edit/
+            core.Navigate(string.IsNullOrWhiteSpace(newArticleUrl) ? "https://note.com/notes/new" : newArticleUrl);
 
-            for (int i = 0; i < 60; i++)
+            for (int i = 0; i < 100; i++)
             {
                 ct.ThrowIfCancellationRequested();
+                await Task.Delay(300, ct);
                 var checkJson = await core.ExecuteScriptAsync("""
 (() => {
   const url = location.href || '';
@@ -196,10 +240,9 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 }
                 if (dto?.State == "ready")
                 {
-                    await Task.Delay(400, ct);
+                    await Task.Delay(600, ct);
                     return dto.Url;
                 }
-                await Task.Delay(300, ct);
             }
 
             throw new TimeoutException("note.com の新規記事エディタの読み込みがタイムアウトしました。");
@@ -245,53 +288,147 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 throw new FileNotFoundException("見出し画像ファイルが見つかりません。", absoluteImagePath);
             }
 
-            // Locate or reveal eyecatch file input
-            var selector = await EnsureEyecatchFileInputAsync(core, ct);
-            await SetFileInputViaCdpAsync(core, selector, absoluteImagePath);
-            await Task.Delay(1200, ct);
+            // Intercept dynamically created file chooser via CDP so no OS file dialog ever opens
+            await core.CallDevToolsProtocolMethodAsync("Page.enable", "{}");
+            await core.CallDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog", "{\"enabled\":true}");
 
-            // If crop / save modal appears, click Save button
-            for (int i = 0; i < 25; i++)
+            var fcReceiver = core.GetDevToolsProtocolEventReceiver("Page.fileChooserOpened");
+            var fcTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            void OnFileChooser(object? sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs e)
             {
-                ct.ThrowIfCancellationRequested();
-                var modalState = await core.ExecuteScriptAsync("""
+                try
+                {
+                    using var doc = JsonDocument.Parse(e.ParameterObjectAsJson);
+                    if (doc.RootElement.TryGetProperty("backendNodeId", out var bn))
+                    {
+                        fcTcs.TrySetResult(bn.GetInt32());
+                    }
+                }
+                catch (Exception ex)
+                {
+                    fcTcs.TrySetException(ex);
+                }
+            }
+
+            fcReceiver.DevToolsProtocolEventReceived += OnFileChooser;
+            try
+            {
+                // Step 1: Click the eyecatch icon button located right above the title textarea
+                var clickedIcon = await core.ExecuteScriptAsync("""
 (() => {
-  const buttons = Array.from(document.querySelectorAll('div[role="dialog"] button, [class*="Modal"] button, [class*="modal"] button'));
-  const saveBtn = buttons.find(b => !b.disabled && /^(保存|適用|決定|完了)$/.test((b.textContent || '').trim()));
-  if (saveBtn) {
-    saveBtn.click();
-    return 'clicked_save';
-  }
-  const hasEyecatch = !!document.querySelector('img[alt*="見出し"], img[alt*="eyecatch"], [class*="eyecatch" i] img, [class*="Eyecatch"] img, [data-testid*="eyecatch"] img');
-  return hasEyecatch ? 'ready' : 'waiting';
+  const ta = document.querySelector('textarea[placeholder*="タイトル"], textarea[placeholder*="記事タイトル"], textarea[data-testid*="title"]');
+  if (!ta) return false;
+  const taRect = ta.getBoundingClientRect();
+  const btn = Array.from(document.querySelectorAll('button')).find(b => {
+    const r = b.getBoundingClientRect();
+    return r.width >= 20 && r.height >= 20 &&
+           r.top > 40 && r.bottom <= taRect.top + 15 &&
+           r.left >= taRect.left - 40 && r.left <= taRect.right;
+  });
+  if (!btn) return false;
+  btn.click();
+  return true;
 })()
 """);
-                var state = UnwrapString(modalState);
-                if (state == "clicked_save")
+                if (!string.Equals(clickedIcon, "true", StringComparison.OrdinalIgnoreCase))
                 {
-                    await Task.Delay(1200, ct);
-                    continue;
+                    throw new InvalidOperationException("noteエディタの見出し画像追加ボタンが見つかりませんでした。");
                 }
-                if (state == "ready")
+
+                // Step 2: Click "画像をアップロード" in the revealed menu
+                bool clickedUpload = false;
+                for (int i = 0; i < 15; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await Task.Delay(250, ct);
+                    var res = await core.ExecuteScriptAsync("""
+(() => {
+  const btn = Array.from(document.querySelectorAll('button, [role="menuitem"], label'))
+    .find(el => /画像をアップロード/.test((el.textContent || '').trim()));
+  if (!btn) return false;
+  btn.click();
+  return true;
+})()
+""");
+                    if (string.Equals(res, "true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        clickedUpload = true;
+                        break;
+                    }
+                }
+
+                if (!clickedUpload)
+                {
+                    throw new InvalidOperationException("見出し画像の「画像をアップロード」メニューが見つかりませんでした。");
+                }
+
+                // Step 3: Supply local image file to intercepted file chooser
+                using var fcTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                fcTimeout.CancelAfter(12000);
+                using var reg = fcTimeout.Token.Register(() => fcTcs.TrySetCanceled(fcTimeout.Token));
+                var backendNodeId = await fcTcs.Task;
+
+                var setFilesParams = JsonSerializer.Serialize(new { backendNodeId, files = new[] { absoluteImagePath } });
+                await core.CallDevToolsProtocolMethodAsync("DOM.setFileInputFiles", setFilesParams);
+            }
+            finally
+            {
+                fcReceiver.DevToolsProtocolEventReceived -= OnFileChooser;
+                try { await core.CallDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog", "{\"enabled\":false}"); } catch { }
+            }
+
+            // Step 4: Click "保存" on the crop/preview modal when it appears
+            bool clickedSave = false;
+            for (int i = 0; i < 30; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                await Task.Delay(350, ct);
+                var saveRes = await core.ExecuteScriptAsync("""
+(() => {
+  const btn = Array.from(document.querySelectorAll('button'))
+    .find(b => !b.disabled && b.getBoundingClientRect().width > 0 && /^(保存|適用|決定)$/.test((b.textContent || '').trim()));
+  if (btn) {
+    btn.click();
+    return 'clicked';
+  }
+  const hasEye = !!document.querySelector('img[alt="eyecatch"], img[alt*="見出し"]');
+  return hasEye ? 'already_ready' : 'waiting';
+})()
+""");
+                var state = UnwrapString(saveRes);
+                if (state == "clicked")
+                {
+                    clickedSave = true;
+                    break;
+                }
+                if (state == "already_ready")
                 {
                     break;
                 }
-                await Task.Delay(400, ct);
             }
 
-            // Verify eyecatch image finished loading and is not temporary blob
-            for (int i = 0; i < 30; i++)
+            if (clickedSave)
+            {
+                await Task.Delay(1000, ct);
+            }
+
+            // Step 5: Verify eyecatch image finished uploading and loading (non-blob, complete && naturalWidth > 0)
+            for (int i = 0; i < 40; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 var loaded = await core.ExecuteScriptAsync("""
 (() => {
   const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
-  const imgs = Array.from(document.querySelectorAll('img')).filter(img => {
-    if (pm && pm.contains(img)) return false;
-    const rect = img.getBoundingClientRect();
-    return rect.width >= 120 && rect.height >= 60;
-  });
-  return imgs.some(img => img.complete && img.naturalWidth > 0 && !(img.src || '').startsWith('blob:'));
+  const explicitEye = document.querySelector('img[alt="eyecatch"], img[alt*="見出し"]');
+  const candidates = explicitEye
+    ? [explicitEye]
+    : Array.from(document.querySelectorAll('img')).filter(img => {
+        if (pm && pm.contains(img)) return false;
+        const rect = img.getBoundingClientRect();
+        return rect.width >= 120 && rect.height >= 60;
+      });
+  return candidates.some(img => img.complete && img.naturalWidth > 0 && !(img.src || '').startsWith('blob:') && !(img.src || '').startsWith('data:'));
 })()
 """);
                 if (string.Equals(loaded, "true", StringComparison.OrdinalIgnoreCase))
@@ -301,7 +438,7 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 await Task.Delay(500, ct);
             }
 
-            throw new TimeoutException("見出し画像のアップロード完了を確認できませんでした。");
+            throw new TimeoutException("見出し画像のアップロード・読み込み完了を確認できませんでした。");
         }, ct);
     }
 
@@ -309,6 +446,9 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
     {
         return OnUiAsync(async core =>
         {
+            // Ensure caret is NEVER inside a trailing <figure>/<figcaption> before pasting body text
+            await EnsureCaretAfterTrailingFigureAsync(core, ct);
+
             var htmlPayload = JsonSerializer.Serialize(html);
             var textPayload = JsonSerializer.Serialize(plainText);
 
@@ -319,8 +459,14 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
   pm.focus();
   const sel = window.getSelection();
   const range = document.createRange();
-  range.selectNodeContents(pm);
-  range.collapse(false);
+  const last = pm.lastElementChild;
+  if (last && last.tagName !== 'FIGURE') {
+    range.selectNodeContents(last);
+    range.collapse(false);
+  } else {
+    range.selectNodeContents(pm);
+    range.collapse(false);
+  }
   sel.removeAllRanges();
   sel.addRange(range);
 
@@ -355,9 +501,10 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 throw new FileNotFoundException("本文挿絵ファイルが見つかりません。", absoluteImagePath);
             }
 
+            await EnsureCaretAfterTrailingFigureAsync(core, ct);
+
             int beforeCount = await GetInlineImageCountAsync(core);
 
-            // Primary path: paste File via DataTransfer ClipboardEvent at end of ProseMirror
             var bytes = await File.ReadAllBytesAsync(absoluteImagePath, ct);
             var base64 = Convert.ToBase64String(bytes);
             var mime = ArticleMarkdownService.GetMimeType(absoluteImagePath);
@@ -374,8 +521,14 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
   pm.focus();
   const sel = window.getSelection();
   const range = document.createRange();
-  range.selectNodeContents(pm);
-  range.collapse(false);
+  const last = pm.lastElementChild;
+  if (last && last.tagName !== 'FIGURE') {
+    range.selectNodeContents(last);
+    range.collapse(false);
+  } else {
+    range.selectNodeContents(pm);
+    range.collapse(false);
+  }
   sel.removeAllRanges();
   sel.addRange(range);
 
@@ -395,18 +548,7 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
 })()
 """);
 
-            // Wait for image count to increase; fallback to CDP file input if paste did not trigger upload
-            bool appeared = await WaitForInlineImageCountAsync(core, beforeCount + 1, 8000, ct);
-            if (!appeared)
-            {
-                var inputSelector = await TryRevealInlineImageFileInputAsync(core, ct);
-                if (!string.IsNullOrWhiteSpace(inputSelector))
-                {
-                    await SetFileInputViaCdpAsync(core, inputSelector, absoluteImagePath);
-                    appeared = await WaitForInlineImageCountAsync(core, beforeCount + 1, 15000, ct);
-                }
-            }
-
+            bool appeared = await WaitForInlineImageCountAsync(core, beforeCount + 1, 15000, ct);
             if (!appeared)
             {
                 throw new InvalidOperationException($"本文挿絵「{fileName}」のエディタ挿入を確認できませんでした。");
@@ -414,7 +556,7 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
 
             // Wait for upload completion (loaded & non-blob)
             bool uploaded = false;
-            for (int i = 0; i < 40; i++)
+            for (int i = 0; i < 45; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 var ready = await core.ExecuteScriptAsync($$"""
@@ -424,7 +566,8 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
   const imgs = Array.from(pm.querySelectorAll('img'));
   if (imgs.length < {{beforeCount + 1}}) return false;
   const last = imgs[imgs.length - 1];
-  return last.complete && last.naturalWidth > 0 && !(last.src || '').startsWith('blob:');
+  const src = last.getAttribute('src') || last.src || '';
+  return last.complete && last.naturalWidth > 0 && !src.startsWith('blob:') && !src.startsWith('data:');
 })()
 """);
                 if (string.Equals(ready, "true", StringComparison.OrdinalIgnoreCase))
@@ -440,7 +583,7 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 throw new TimeoutException($"本文挿絵「{fileName}」のアップロード完了がタイムアウトしました。");
             }
 
-            // Set caption on the newly inserted image figure if specified
+            // Set caption inside the newly inserted <figure>'s <figcaption> using ProseMirror-native paste
             if (!string.IsNullOrWhiteSpace(caption))
             {
                 var capJson = JsonSerializer.Serialize(caption.Trim());
@@ -448,32 +591,67 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
 (() => {
   const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
   if (!pm) return false;
-  const imgs = Array.from(pm.querySelectorAll('img'));
-  const lastImg = imgs[imgs.length - 1];
-  if (!lastImg) return false;
-  const figure = lastImg.closest('figure') || lastImg.parentElement;
-  if (!figure) return false;
-  const capEl = figure.querySelector('figcaption, input[placeholder*="キャプション"], textarea[placeholder*="キャプション"]');
+  const figs = pm.querySelectorAll('figure');
+  const lastFig = figs[figs.length - 1];
+  const capEl = lastFig ? lastFig.querySelector('figcaption') : null;
   if (!capEl) return false;
-  capEl.focus();
-  if (capEl.tagName === 'INPUT' || capEl.tagName === 'TEXTAREA') {
-    const proto = capEl.tagName === 'INPUT' ? window.HTMLInputElement.prototype : window.HTMLTextAreaElement.prototype;
-    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-    if (desc && desc.set) desc.set.call(capEl, {{capJson}}); else capEl.value = {{capJson}};
-    capEl.dispatchEvent(new Event('input', { bubbles: true }));
-    capEl.dispatchEvent(new Event('change', { bubbles: true }));
-  } else {
-    capEl.textContent = {{capJson}};
-    capEl.dispatchEvent(new InputEvent('input', { bubbles: true, data: {{capJson}}, inputType: 'insertText' }));
+  pm.focus();
+  const sel = window.getSelection();
+  const range = document.createRange();
+  range.selectNodeContents(capEl);
+  range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+
+  const dt = new DataTransfer();
+  dt.setData('text/plain', {{capJson}});
+  pm.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  return true;
+})()
+""");
+                await Task.Delay(350, ct);
+            }
+
+            // Always exit <figure>/<figcaption> cleanly by sending a native Enter key via CDP
+            // so ProseMirror creates a fresh trailing <p> after <figure> for subsequent blocks.
+            await EnsureCaretAfterTrailingFigureAsync(core, ct);
+            return true;
+        }, ct);
+    }
+
+    private static async Task EnsureCaretAfterTrailingFigureAsync(CoreWebView2 core, CancellationToken ct)
+    {
+        var isTrailingFigure = await core.ExecuteScriptAsync("""
+(() => {
+  const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
+  if (!pm || !pm.lastElementChild) return false;
+  if (pm.lastElementChild.tagName !== 'FIGURE') return false;
+  const cap = pm.lastElementChild.querySelector('figcaption');
+  pm.focus();
+  if (cap) {
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(cap);
+    range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
   }
   return true;
 })()
 """);
-                await Task.Delay(300, ct);
-            }
+        if (!string.Equals(isTrailingFigure, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
 
-            return true;
-        }, ct);
+        // Dispatch native Enter key via CDP so ProseMirror exits <figcaption> and creates a new <p> after <figure>
+        await core.CallDevToolsProtocolMethodAsync(
+            "Input.dispatchKeyEvent",
+            "{\"type\":\"rawKeyDown\",\"key\":\"Enter\",\"code\":\"Enter\",\"windowsVirtualKeyCode\":13,\"nativeVirtualKeyCode\":13}");
+        await core.CallDevToolsProtocolMethodAsync(
+            "Input.dispatchKeyEvent",
+            "{\"type\":\"keyUp\",\"key\":\"Enter\",\"code\":\"Enter\",\"windowsVirtualKeyCode\":13,\"nativeVirtualKeyCode\":13}");
+        await Task.Delay(250, ct);
     }
 
     public Task<NoteEditorDomSnapshot> CaptureEditorSnapshotAsync(CancellationToken ct = default)
@@ -486,12 +664,16 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
   const ta = document.querySelector('textarea[placeholder*="タイトル"], textarea[placeholder*="記事タイトル"], textarea[data-testid*="title"]');
   const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
 
-  const outsideImgs = Array.from(document.querySelectorAll('img')).filter(img => {
-    if (pm && pm.contains(img)) return false;
-    const rect = img.getBoundingClientRect();
-    return rect.width >= 120 && rect.height >= 60;
-  });
+  const explicitEye = document.querySelector('img[alt="eyecatch"], img[alt*="見出し"]');
+  const outsideImgs = explicitEye
+    ? [explicitEye]
+    : Array.from(document.querySelectorAll('img')).filter(img => {
+        if (pm && pm.contains(img)) return false;
+        const rect = img.getBoundingClientRect();
+        return rect.width >= 120 && rect.height >= 60;
+      });
   const eyecatchImg = outsideImgs.length > 0 ? outsideImgs[0] : null;
+  const eyeSrc = eyecatchImg ? (eyecatchImg.getAttribute('src') || eyecatchImg.src || '') : '';
 
   const segments = [];
   if (pm) {
@@ -534,7 +716,7 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
     hasEditor: !!pm,
     rawBodyText: pm ? (pm.innerText || pm.textContent || '') : '',
     hasEyecatchImage: !!eyecatchImg,
-    eyecatchLoaded: !!(eyecatchImg && eyecatchImg.complete && eyecatchImg.naturalWidth > 0 && !(eyecatchImg.src || '').startsWith('blob:')),
+    eyecatchLoaded: !!(eyecatchImg && eyecatchImg.complete && eyecatchImg.naturalWidth > 0 && !eyeSrc.startsWith('blob:') && !eyeSrc.startsWith('data:')),
     bodySegments: segments
   });
 })()
@@ -572,7 +754,6 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 };
             }
 
-            // Mark commit attempt right before clicking the save button
             beforeSubmitCommit(core.Source);
 
             await core.ExecuteScriptAsync("""
@@ -583,22 +764,22 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
 })()
 """);
 
-            // Wait for confirmation (saved toast / status text / /notes/<key>/edit URL)
+            // Confirm via explicit saved toast/message (do NOT rely solely on /notes/<key>/edit/ URL
+            // because editor.note.com assigns the edit URL before clicking Save Draft).
             for (int i = 0; i < 40; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                await Task.Delay(500, ct);
+                await Task.Delay(400, ct);
                 var statusJson = await core.ExecuteScriptAsync("""
 (() => {
   const url = location.href || '';
   const bodyText = document.body ? (document.body.innerText || '') : '';
-  const hasSavedText = /保存しました|下書きを保存|保存済み/.test(bodyText);
-  const hasEditKey = /\/notes\/[a-zA-Z0-9_-]+\/edit/.test(url);
-  return JSON.stringify({ url, hasSavedText, hasEditKey });
+  const hasSavedText = /下書きを保存しました|保存しました/.test(bodyText);
+  return JSON.stringify({ url, hasSavedText });
 })()
 """);
                 var dto = ParseScriptJson<DraftStatusDto>(statusJson);
-                if (dto is not null && (dto.HasSavedText || dto.HasEditKey))
+                if (dto is not null && dto.HasSavedText)
                 {
                     var hasTags = resolvedTags.Count > 0;
                     var tagNotice = hasTags
@@ -623,7 +804,7 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 Confirmed = false,
                 ResultUncertain = true,
                 NoteDraftUrl = core.Source,
-                Summary = "下書き保存ボタン押下後に完了確認がタイムアウトしました。二重投稿防止のためロックしました。noteの下書き一覧を確認してください。"
+                Summary = "下書き保存ボタン押下後に完了確認（「下書きを保存しました」）がタイムアウトしました。二重投稿防止のためロックしました。noteの下書き一覧を確認してください。"
             };
         }, ct);
     }
@@ -635,7 +816,6 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
     {
         return OnUiAsync(async core =>
         {
-            // Step A: Open publish settings screen ("公開に進む") — still pre-submit!
             var clickedProceed = await core.ExecuteScriptAsync("""
 (() => {
   const btns = Array.from(document.querySelectorAll('button'));
@@ -656,7 +836,6 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 };
             }
 
-            // Wait for publish settings modal / page with final submit button
             bool settingsReady = false;
             for (int i = 0; i < 30; i++)
             {
@@ -686,7 +865,6 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 };
             }
 
-            // Step B: Enter & strictly verify hashtags BEFORE clicking final publish button!
             var verifiedTags = new List<string>();
             if (resolvedTags.Count > 0)
             {
@@ -719,7 +897,6 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                     await Task.Delay(250, ct);
                 }
 
-                // Read back applied tag chips from DOM and verify exact set match
                 var tagsReadJson = await core.ExecuteScriptAsync("""
 (() => {
   const input = document.querySelector('input[placeholder*="ハッシュタグ"], input[placeholder*="タグ"], input[aria-label*="ハッシュタグ"]');
@@ -745,7 +922,6 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 }
             }
 
-            // Step C: Record CommitAttemptedAt right before final publish click!
             var prePublishUrl = core.Source;
             beforeSubmitCommit(prePublishUrl);
 
@@ -757,7 +933,6 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
 })()
 """);
 
-            // Step D: Wait for confirmed public article URL or completion notice
             for (int i = 0; i < 60; i++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -797,103 +972,6 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
                 Summary = "「投稿する」ボタン押下後に公開完了を確認できませんでした。二重投稿防止のためロックしました。noteの公開記事・下書き一覧を確認してください。"
             };
         }, ct);
-    }
-
-    private static async Task<string> EnsureEyecatchFileInputAsync(CoreWebView2 core, CancellationToken ct)
-    {
-        var selector = await core.ExecuteScriptAsync("""
-(() => {
-  const existing = document.querySelector('input[type="file"][accept*="image"]');
-  if (existing) {
-    existing.setAttribute('data-aiblog-target', 'eyecatch');
-    return 'input[data-aiblog-target="eyecatch"]';
-  }
-  const addBtn = Array.from(document.querySelectorAll('button')).find(b => /画像を追加|見出し画像/.test((b.textContent || '') + (b.getAttribute('aria-label') || '')));
-  if (addBtn) addBtn.click();
-  return '';
-})()
-""");
-        var unwrapped = UnwrapString(selector);
-        if (!string.IsNullOrWhiteSpace(unwrapped))
-        {
-            return unwrapped;
-        }
-
-        for (int i = 0; i < 15; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-            await Task.Delay(300, ct);
-            var retry = await core.ExecuteScriptAsync("""
-(() => {
-  const uploadBtn = Array.from(document.querySelectorAll('button, label')).find(el => /画像をアップロード|アップロード/.test((el.textContent || '').trim()));
-  if (uploadBtn) {
-    const inp = uploadBtn.querySelector('input[type="file"]') || document.querySelector('input[type="file"][accept*="image"]');
-    if (inp) {
-      inp.setAttribute('data-aiblog-target', 'eyecatch');
-      return 'input[data-aiblog-target="eyecatch"]';
-    }
-  }
-  const anyInp = document.querySelector('input[type="file"][accept*="image"]');
-  if (anyInp) {
-    anyInp.setAttribute('data-aiblog-target', 'eyecatch');
-    return 'input[data-aiblog-target="eyecatch"]';
-  }
-  return '';
-})()
-""");
-            unwrapped = UnwrapString(retry);
-            if (!string.IsNullOrWhiteSpace(unwrapped))
-            {
-                return unwrapped;
-            }
-        }
-
-        throw new InvalidOperationException("noteエディタの見出し画像アップロード入力欄が見つかりませんでした。");
-    }
-
-    private static async Task<string?> TryRevealInlineImageFileInputAsync(CoreWebView2 core, CancellationToken ct)
-    {
-        var sel = await core.ExecuteScriptAsync("""
-(() => {
-  const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
-  if (!pm) return '';
-  const addBtn = Array.from(document.querySelectorAll('button')).find(b => /\+|画像/.test((b.getAttribute('aria-label') || '') + (b.textContent || '')));
-  if (addBtn) addBtn.click();
-  const inp = document.querySelector('input[type="file"][accept*="image"]:not([data-aiblog-target="eyecatch"])')
-    || document.querySelector('input[type="file"][accept*="image"]');
-  if (inp) {
-    inp.setAttribute('data-aiblog-target', 'inline');
-    return 'input[data-aiblog-target="inline"]';
-  }
-  return '';
-})()
-""");
-        var unwrapped = UnwrapString(sel);
-        if (!string.IsNullOrWhiteSpace(unwrapped))
-        {
-            return unwrapped;
-        }
-        await Task.Delay(300, ct);
-        return null;
-    }
-
-    private static async Task SetFileInputViaCdpAsync(CoreWebView2 core, string cssSelector, string absoluteFilePath)
-    {
-        var docJson = await core.CallDevToolsProtocolMethodAsync("DOM.getDocument", "{\"depth\":-1,\"pierce\":true}");
-        using var doc = JsonDocument.Parse(docJson);
-        var rootNodeId = doc.RootElement.GetProperty("root").GetProperty("nodeId").GetInt32();
-
-        var queryParams = JsonSerializer.Serialize(new { nodeId = rootNodeId, selector = cssSelector });
-        var queryJson = await core.CallDevToolsProtocolMethodAsync("DOM.querySelector", queryParams);
-        using var qDoc = JsonDocument.Parse(queryJson);
-        var nodeId = qDoc.RootElement.GetProperty("nodeId").GetInt32();
-        if (nodeId == 0)
-        {
-            throw new InvalidOperationException($"CDPでファイル入力要素を取得できませんでした: {cssSelector}");
-        }
-
-        var setFilesParams = JsonSerializer.Serialize(new { nodeId, files = new[] { absoluteFilePath } });
-        await core.CallDevToolsProtocolMethodAsync("DOM.setFileInputFiles", setFilesParams);
     }
 
     private static async Task<int> GetInlineImageCountAsync(CoreWebView2 core)
@@ -961,7 +1039,6 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation
     {
         public string Url { get; set; } = string.Empty;
         public bool HasSavedText { get; set; }
-        public bool HasEditKey { get; set; }
     }
 
     private sealed class PublishStatusDto

@@ -3,7 +3,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:infra="clr-namespace:AIBlogGarden.Infrastructure"
         xmlns:views="clr-namespace:AIBlogGarden.Views"
-        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="AIBlogGarden — AIブログ記事制作・投稿支援"
         Width="1380"
         Height="860"
@@ -141,8 +140,6 @@
                 <views:SeriesView Visibility="{Binding IsSeriesActive, Converter={StaticResource BoolToVis}}" />
                 <views:ReferenceAssetsView Visibility="{Binding IsAssetsActive, Converter={StaticResource BoolToVis}}" />
                 <views:SettingsView Visibility="{Binding IsSettingsActive, Converter={StaticResource BoolToVis}}" />
-                <!-- Dedicated hidden WebView2 for automated & scheduled note publishing (shares login profile without disrupting NotePublishView) -->
-                <wv2:WebView2 x:Name="AutoPublishWebView" Width="1" Height="1" Visibility="Hidden" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" />
             </Grid>
         </infra:SplitPanelGrid>
 
