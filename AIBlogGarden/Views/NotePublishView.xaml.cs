@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using AIBlogGarden.Infrastructure;
+using AIBlogGarden.Models;
 using AIBlogGarden.ViewModels;
 
 namespace AIBlogGarden.Views;
@@ -11,6 +12,12 @@ public partial class NotePublishView : UserControl
     private bool _initialized;
     private bool _initializing;
     private string? _lastSyncedArticleId;
+
+    // Tracks an automatic draft-page navigation so we can detect when note.com redirects
+    // a deleted draft back to https://note.com/notes and recover cleanly to /new.
+    private string? _pendingDraftCheckArticleId;
+    private string? _pendingDraftCheckUrl;
+    private DateTimeOffset _pendingDraftCheckStartedAt;
 
     public NotePublishView()
     {
@@ -59,9 +66,6 @@ public partial class NotePublishView : UserControl
 
         try
         {
-            // Use WebView2 standard Find API to search & highlight the marker without relying on
-            // ProseMirror/React internals, without moving the editor caret, deleting the marker,
-            // or altering the clipboard.
             var find = NoteWebView.CoreWebView2.Find;
             find.Stop();
 
@@ -92,13 +96,8 @@ public partial class NotePublishView : UserControl
         {
             var env = await WebView2EnvironmentProvider.GetOrCreateAsync(vm.Paths.WebView2UserDataDirectory);
             await NoteWebView.EnsureCoreWebView2Async(env);
-            NoteWebView.CoreWebView2.NavigationCompleted += (_, _) =>
-            {
-                if (DataContext is MainViewModel currentVm && NoteWebView.Source is not null)
-                {
-                    currentVm.NoteBrowserUrl = NoteWebView.Source.ToString();
-                }
-            };
+            NoteWebView.CoreWebView2.SourceChanged += (_, _) => HandleBrowserUrlObserved();
+            NoteWebView.CoreWebView2.NavigationCompleted += (_, _) => HandleBrowserUrlObserved();
 
             _initialized = true;
             BrowserErrorText.Visibility = Visibility.Collapsed;
@@ -106,13 +105,55 @@ public partial class NotePublishView : UserControl
         }
         catch (Exception ex)
         {
-            BrowserErrorText.Text = $"内蔵ブラウザ (WebView2) の初期化に失敗しました: {ex.Message}\n右側の手動コピー補助をご利用ください。";
+            BrowserErrorText.Text = $"内蔵ブラウザ (WebView2) の初期化に失敗しました: {ex.Message}\n右側の折りたたみ内にある手動コピー補助をご利用ください。";
             BrowserErrorText.Visibility = Visibility.Visible;
         }
         finally
         {
             _initializing = false;
         }
+    }
+
+    private void HandleBrowserUrlObserved()
+    {
+        if (DataContext is not MainViewModel currentVm || NoteWebView.Source is null)
+        {
+            return;
+        }
+
+        var actualUrl = NoteWebView.Source.ToString();
+        currentVm.NoteBrowserUrl = actualUrl;
+
+        // Detect when opening a saved draft URL caused note.com to redirect to /notes (deleted draft!)
+        if (!string.IsNullOrWhiteSpace(_pendingDraftCheckUrl) &&
+            !string.IsNullOrWhiteSpace(_pendingDraftCheckArticleId))
+        {
+            var elapsed = DateTimeOffset.UtcNow - _pendingDraftCheckStartedAt;
+            if (elapsed > TimeSpan.FromSeconds(10))
+            {
+                ClearPendingDraftCheck();
+                return;
+            }
+
+            if (MainViewModel.IsDeletedDraftRedirectUrl(_pendingDraftCheckUrl, actualUrl))
+            {
+                var deletedArticleId = _pendingDraftCheckArticleId;
+                var deletedUrl = _pendingDraftCheckUrl;
+                ClearPendingDraftCheck();
+
+                if (currentVm.HandleDeletedNoteDraftDetected(deletedArticleId, deletedUrl))
+                {
+                    _lastSyncedArticleId = deletedArticleId;
+                    NavigateTo(currentVm.Settings.NoteNewArticleUrl);
+                }
+            }
+        }
+    }
+
+    private void ClearPendingDraftCheck()
+    {
+        _pendingDraftCheckArticleId = null;
+        _pendingDraftCheckUrl = null;
     }
 
     private async Task EnsureBrowserInitializedAndSyncAsync(MainViewModel vm)
@@ -139,6 +180,17 @@ public partial class NotePublishView : UserControl
         if (MainViewModel.ShouldNavigateNoteBrowser(target, currentUrl, _lastSyncedArticleId))
         {
             _lastSyncedArticleId = target.ArticleId;
+            if (target.TargetKind == NoteViewTargetKind.DraftPage && !string.IsNullOrWhiteSpace(target.ArticleId))
+            {
+                _pendingDraftCheckArticleId = target.ArticleId;
+                _pendingDraftCheckUrl = target.Url;
+                _pendingDraftCheckStartedAt = DateTimeOffset.UtcNow;
+            }
+            else
+            {
+                ClearPendingDraftCheck();
+            }
+
             NavigateTo(target.Url);
         }
         else
@@ -170,11 +222,13 @@ public partial class NotePublishView : UserControl
 
     private void Back_Click(object sender, RoutedEventArgs e)
     {
+        ClearPendingDraftCheck();
         if (_initialized && NoteWebView.CanGoBack) NoteWebView.GoBack();
     }
 
     private void Forward_Click(object sender, RoutedEventArgs e)
     {
+        ClearPendingDraftCheck();
         if (_initialized && NoteWebView.CanGoForward) NoteWebView.GoForward();
     }
 
@@ -185,21 +239,37 @@ public partial class NotePublishView : UserControl
 
     private void OpenNoteNew_Click(object sender, RoutedEventArgs e)
     {
+        ClearPendingDraftCheck();
         if (DataContext is MainViewModel vm) NavigateTo(vm.Settings.NoteNewArticleUrl);
     }
 
     private void OpenNoteDrafts_Click(object sender, RoutedEventArgs e)
     {
+        ClearPendingDraftCheck();
         if (DataContext is MainViewModel vm) NavigateTo(vm.Settings.NoteDraftsUrl);
     }
 
-    private void NavigateUrl_Click(object sender, RoutedEventArgs e) => NavigateTo(UrlTextBox.Text);
+    private void NavigateUrl_Click(object sender, RoutedEventArgs e)
+    {
+        ClearPendingDraftCheck();
+        NavigateTo(UrlTextBox.Text);
+    }
 
     private void UrlTextBox_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
+            ClearPendingDraftCheck();
             NavigateTo(UrlTextBox.Text);
+        }
+    }
+
+    private void NewTagTextBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && DataContext is MainViewModel vm && vm.AddArticleTagCommand.CanExecute(null))
+        {
+            vm.AddArticleTagCommand.Execute(null);
+            e.Handled = true;
         }
     }
 
@@ -207,6 +277,7 @@ public partial class NotePublishView : UserControl
     {
         try
         {
+            ClearPendingDraftCheck();
             if (DataContext is not MainViewModel vm) return;
             await EnsureBrowserInitializedAsync(vm);
             if (!_initialized || NoteWebView.CoreWebView2 is null) return;
@@ -215,36 +286,6 @@ public partial class NotePublishView : UserControl
         catch (Exception ex)
         {
             MessageBox.Show($"note反映処理でエラーが発生しました:\n{ex.Message}", "note反映エラー", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-    }
-
-    private async void PrePublishCheck_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            if (DataContext is not MainViewModel vm) return;
-
-            if (!_initialized || NoteWebView.CoreWebView2 is null)
-            {
-                const string notReadyMsg = "内蔵ブラウザでnoteの記事編集画面が開かれていないため、本文を確認できませんでした。";
-                vm.NoteReflectionLogs.Add($"[{DateTime.Now:HH:mm:ss}] ⚠ [投稿前確認] {notReadyMsg}");
-                vm.StatusMessage = notReadyMsg;
-                MessageBox.Show(notReadyMsg, "投稿前確認", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            var result = await vm.CheckNotePrePublishAsync(NoteWebView.CoreWebView2);
-            var icon = !result.BodyRetrieved
-                ? MessageBoxImage.Warning
-                : result.HasRemainingMarkers
-                    ? MessageBoxImage.Warning
-                    : MessageBoxImage.Information;
-
-            MessageBox.Show(result.Summary, "投稿前確認", MessageBoxButton.OK, icon);
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show($"投稿前確認でエラーが発生しました:\n{ex.Message}", "投稿前確認", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

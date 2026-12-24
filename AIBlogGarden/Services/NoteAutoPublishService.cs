@@ -104,9 +104,12 @@ public sealed class NoteAutoPublishService
                 }
             }
 
-            // 3. Local pre-flight validation (title, body, eyecatch, all inline images)
+            var useExistingDraft = options.TargetMode == PublishTargetMode.Publish &&
+                                   !string.IsNullOrWhiteSpace(options.ExistingDraftUrl);
+
+            // 3. Local pre-flight validation (title, body, eyecatch, all inline images) when uploading from scratch
             var verificationModel = _markdownService.BuildNoteExpectedVerificationModel(article);
-            if (verificationModel.MissingAssetErrors.Count > 0)
+            if (!useExistingDraft && verificationModel.MissingAssetErrors.Count > 0)
             {
                 var errText = string.Join(" / ", verificationModel.MissingAssetErrors);
                 Log($"❌ 送信前チェックエラー: {errText}");
@@ -161,67 +164,98 @@ public sealed class NoteAutoPublishService
 
             Log($"ログインアカウントを確認しました: @{account.AccountId}");
 
-            // 5. Navigate to new editor
-            latestDraftUrl = await _browser.NavigateToNewEditorAsync(settings.NoteNewArticleUrl, ct);
-            Log($"note新規記事エディタを開きました ({latestDraftUrl})");
-
-            // 6. Set Title
-            await _browser.SetTitleAsync(verificationModel.ExpectedTitle, ct);
-            Log($"タイトルを設定しました: {verificationModel.ExpectedTitle}");
-
-            // 7. Upload Eyecatch if present
-            if (verificationModel.Eyecatch is not null)
+            if (useExistingDraft)
             {
-                Log($"見出し画像（アイキャッチ）「{verificationModel.Eyecatch.Title}」をアップロード中...");
-                await _browser.UploadEyecatchImageAsync(verificationModel.Eyecatch.AbsoluteImagePath, ct);
-                Log("見出し画像を設定しました。");
-            }
+                // Draft-to-Publish flow: note's saved draft is the source of truth!
+                latestDraftUrl = await _browser.OpenDraftEditorAsync(options.ExistingDraftUrl!, ct);
+                Log($"保存済みの note 下書きを開きました ({latestDraftUrl})");
 
-            // 8. Sequentially insert body text segments & inline images (+ captions)
-            var bodyBlocks = _markdownService.BuildNoteBodyBlocksExcludingEyecatch(article);
-            int imgIndex = 0;
-            foreach (var block in bodyBlocks)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (block.Kind == NoteContentBlockKind.MarkdownText)
+                var draftSnapshot = await _browser.CaptureEditorSnapshotAsync(ct);
+                if (!draftSnapshot.HasEditor ||
+                    string.IsNullOrWhiteSpace(draftSnapshot.TitleText) ||
+                    string.IsNullOrWhiteSpace(draftSnapshot.RawBodyText))
                 {
-                    var html = ArticleMarkdownService.BuildNoteClipboardHtmlFromMarkdownSegment(block.Text);
-                    var plain = ArticleMarkdownService.NormalizeBlockquotesForNote(block.Text, forHtmlRendering: false);
-                    await _browser.InsertBodyHtmlSegmentAsync(html, plain, ct);
+                    const string emptyErr = "下書きのタイトルまたは本文が空のため公開を中止しました。note側で下書き内容を確認してください。";
+                    Log($"❌ {emptyErr}");
+                    _coordinator.ReleaseLock(article.Id);
+                    return new AutoPublishResult
+                    {
+                        Success = false,
+                        TargetMode = options.TargetMode,
+                        NoteDraftUrl = latestDraftUrl,
+                        AppliedTags = resolvedTags,
+                        ActualNoteAccountId = account.AccountId,
+                        Summary = emptyErr,
+                        Logs = logs
+                    };
                 }
-                else if (block.Kind == NoteContentBlockKind.Image && !string.IsNullOrWhiteSpace(block.AbsoluteImagePath))
-                {
-                    imgIndex++;
-                    Log($"本文挿絵 {imgIndex}枚目を挿入中...");
-                    await _browser.InsertInlineImageAsync(block.AbsoluteImagePath, block.Caption, ct);
-                    Log($"本文挿絵 {imgIndex}枚目を挿入しました{(string.IsNullOrWhiteSpace(block.Caption) ? string.Empty : "（キャプション設定済み）")}。");
-                }
+
+                Log("✅ 保存済み下書きのタイトル・本文を確認しました。公開設定へ進みます。");
             }
-
-            latestDraftUrl = await _browser.GetCurrentEditorUrlAsync(ct) ?? latestDraftUrl;
-
-            // 9. Strict Pre-Submit DOM Verification (Title, Body omission/duplication, Markers=0, Image count & order, Eyecatch, Captions)
-            Log("送信前の本文・画像・挿入順序・キャプション整合性を検証しています...");
-            var snapshot = await _browser.CaptureEditorSnapshotAsync(ct);
-            var validation = ArticleMarkdownService.ValidateEditorSnapshot(verificationModel, snapshot, article);
-            if (!validation.IsValid)
+            else
             {
-                var errors = string.Join(" / ", validation.Errors);
-                Log($"❌ 送信前検証で不整合を検出したため送信を中止しました: {errors}");
-                _coordinator.ReleaseLock(article.Id);
-                return new AutoPublishResult
-                {
-                    Success = false,
-                    TargetMode = options.TargetMode,
-                    NoteDraftUrl = latestDraftUrl,
-                    AppliedTags = resolvedTags,
-                    ActualNoteAccountId = account.AccountId,
-                    Summary = $"送信前検証で不整合を検出したため投稿を中止しました: {errors}",
-                    Logs = logs
-                };
-            }
+                // 5. Navigate to new editor
+                latestDraftUrl = await _browser.NavigateToNewEditorAsync(settings.NoteNewArticleUrl, ct);
+                Log($"note新規記事エディタを開きました ({latestDraftUrl})");
 
-            Log("✅ 送信前の本文・見出し画像・本文挿絵（件数・順序）・キャプション検証に合格しました。");
+                // 6. Set Title
+                await _browser.SetTitleAsync(verificationModel.ExpectedTitle, ct);
+                Log($"タイトルを設定しました: {verificationModel.ExpectedTitle}");
+
+                // 7. Upload Eyecatch if present
+                if (verificationModel.Eyecatch is not null)
+                {
+                    Log($"見出し画像（アイキャッチ）「{verificationModel.Eyecatch.Title}」をアップロード中...");
+                    await _browser.UploadEyecatchImageAsync(verificationModel.Eyecatch.AbsoluteImagePath, ct);
+                    Log("見出し画像を設定しました。");
+                }
+
+                // 8. Sequentially insert body text segments & inline images (+ captions)
+                var bodyBlocks = _markdownService.BuildNoteBodyBlocksExcludingEyecatch(article);
+                int imgIndex = 0;
+                foreach (var block in bodyBlocks)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (block.Kind == NoteContentBlockKind.MarkdownText)
+                    {
+                        var html = ArticleMarkdownService.BuildNoteClipboardHtmlFromMarkdownSegment(block.Text);
+                        var plain = ArticleMarkdownService.NormalizeBlockquotesForNote(block.Text, forHtmlRendering: false);
+                        await _browser.InsertBodyHtmlSegmentAsync(html, plain, ct);
+                    }
+                    else if (block.Kind == NoteContentBlockKind.Image && !string.IsNullOrWhiteSpace(block.AbsoluteImagePath))
+                    {
+                        imgIndex++;
+                        Log($"本文挿絵 {imgIndex}枚目を挿入中...");
+                        await _browser.InsertInlineImageAsync(block.AbsoluteImagePath, block.Caption, ct);
+                        Log($"本文挿絵 {imgIndex}枚目を挿入しました{(string.IsNullOrWhiteSpace(block.Caption) ? string.Empty : "（キャプション設定済み）")}。");
+                    }
+                }
+
+                latestDraftUrl = await _browser.GetCurrentEditorUrlAsync(ct) ?? latestDraftUrl;
+
+                // 9. Strict Pre-Submit DOM Verification (Title, Body omission/duplication, Markers=0, Image count & order, Eyecatch, Captions)
+                Log("送信前の本文・画像・挿入順序・キャプション整合性を検証しています...");
+                var snapshot = await _browser.CaptureEditorSnapshotAsync(ct);
+                var validation = ArticleMarkdownService.ValidateEditorSnapshot(verificationModel, snapshot, article);
+                if (!validation.IsValid)
+                {
+                    var errors = string.Join(" / ", validation.Errors);
+                    Log($"❌ 送信前検証で不整合を検出したため送信を中止しました: {errors}");
+                    _coordinator.ReleaseLock(article.Id);
+                    return new AutoPublishResult
+                    {
+                        Success = false,
+                        TargetMode = options.TargetMode,
+                        NoteDraftUrl = latestDraftUrl,
+                        AppliedTags = resolvedTags,
+                        ActualNoteAccountId = account.AccountId,
+                        Summary = $"送信前検証で不整合を検出したため投稿を中止しました: {errors}",
+                        Logs = logs
+                    };
+                }
+
+                Log("✅ 送信前の本文・見出し画像・本文挿絵（件数・順序）・キャプション検証に合格しました。");
+            }
 
             // 10. Submit Draft or Publish (recording CommitAttemptedAt right before final commit click)
             if (options.TargetMode == PublishTargetMode.Draft)

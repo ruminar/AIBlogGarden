@@ -88,4 +88,6 @@ public sealed class BlogArticle
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
+
+    public override string ToString() => DisplayTitle;
 }

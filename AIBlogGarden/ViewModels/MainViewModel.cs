@@ -279,6 +279,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (SetProperty(ref _articleTagsText, value) && SelectedArticle is not null)
             {
                 SelectedArticle.TagsText = value;
+                SyncCurrentArticleTagChips();
             }
         }
     }
@@ -854,6 +855,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(ArticleCharCountText));
         OnPropertyChanged(nameof(IsArticleInSeries));
         OnPropertyChanged(nameof(SeriesInheritanceBannerText));
+        SyncCurrentArticleTagChips();
         SelectedCopiedIllustrationCaption = string.Empty;
 
         if (ActiveSection == AppSection.Preview)
@@ -1541,20 +1543,25 @@ public sealed partial class MainViewModel : ObservableObject
         SaveCurrentArticle(showStatus: false);
         NoteReflectionLogs.Clear();
 
-        await RunBusyAsync("note.com エディタへタイトル・本文・イラストを反映しています...", async ct =>
+        await RunBusyAsync("note.com エディタへタイトル・本文・見出し画像・挿絵を一括反映しています...", async ct =>
         {
             var result = await BlogPublisher.ReflectToEditorAsync(
                 webView,
                 SelectedArticle,
-                ClearExistingNoteBody,
+                clearExistingBody: true,
                 msg => Application.Current?.Dispatcher.Invoke(() => NoteReflectionLogs.Add($"[{DateTime.Now:HH:mm:ss}] {msg}")),
                 ct);
 
             if (result.Success)
             {
+                var editorUrl = !string.IsNullOrWhiteSpace(result.EditorUrl) ? result.EditorUrl : webView.Source;
                 SelectedArticle.Status = ArticleStatus.ReflectedToBlog;
-                SelectedArticle.PublishedNoteUrl = webView.Source;
+                if (!string.IsNullOrWhiteSpace(editorUrl))
+                {
+                    SelectedArticle.PublishedNoteUrl = editorUrl;
+                }
                 SaveCurrentArticle(showStatus: false);
+                RefreshDraftReadyArticles();
             }
 
             StatusMessage = result.Summary;

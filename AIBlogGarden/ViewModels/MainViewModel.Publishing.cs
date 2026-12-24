@@ -29,6 +29,43 @@ public sealed partial class MainViewModel
     public ObservableCollection<PublishedArticleRecord> FilteredPublishedRecords { get; } = [];
     public ObservableCollection<string> SelectedScheduleJobLogs { get; } = [];
 
+    // Unified tag chip collections & draft-article selector for "5. 予約・投稿管理"
+    public ObservableCollection<string> CurrentArticleTagItems { get; } = [];
+    public ObservableCollection<BlogArticle> DraftReadyArticles { get; } = [];
+    public ObservableCollection<string> ScheduleDraftTagItems { get; } = [];
+
+    private string _newTagInputText = string.Empty;
+    public string NewTagInputText
+    {
+        get => _newTagInputText;
+        set => SetProperty(ref _newTagInputText, value);
+    }
+
+    private BlogArticle? _selectedDraftForSchedule;
+    public BlogArticle? SelectedDraftForSchedule
+    {
+        get => _selectedDraftForSchedule;
+        set
+        {
+            if (SetProperty(ref _selectedDraftForSchedule, value))
+            {
+                SyncScheduleDraftTagChips();
+                OnPropertyChanged(nameof(HasSelectedDraftForSchedule));
+                RelayCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool HasDraftReadyArticles => DraftReadyArticles.Count > 0;
+    public bool HasSelectedDraftForSchedule => SelectedDraftForSchedule is not null;
+
+    private string _scheduleNewTagInputText = string.Empty;
+    public string ScheduleNewTagInputText
+    {
+        get => _scheduleNewTagInputText;
+        set => SetProperty(ref _scheduleNewTagInputText, value);
+    }
+
     // Settings preset lists
     public IReadOnlyList<PublishTargetMode> PublishTargetModes { get; } = Enum.GetValues<PublishTargetMode>();
     public IReadOnlyList<TagSelectionMode> TagSelectionModes { get; } = Enum.GetValues<TagSelectionMode>();
@@ -238,6 +275,81 @@ public sealed partial class MainViewModel
         url.EndsWith("/notes/new", StringComparison.OrdinalIgnoreCase) ||
         url.EndsWith("editor.note.com/new", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Detects when navigating to a previously saved draft edit URL redirects to note.com's
+    /// articles list (/notes) or home page because the draft was deleted on note.com.
+    /// </summary>
+    public static bool IsDeletedDraftRedirectUrl(string? expectedDraftUrl, string? actualUrl)
+    {
+        if (string.IsNullOrWhiteSpace(expectedDraftUrl) || string.IsNullOrWhiteSpace(actualUrl))
+        {
+            return false;
+        }
+
+        if (!IsNoteDraftEditUrl(expectedDraftUrl))
+        {
+            return false;
+        }
+
+        var normalizedActual = NormalizeUrlForComparison(actualUrl);
+        if (IsNoteEditorPageUrl(normalizedActual) ||
+            normalizedActual.Contains("/login", StringComparison.OrdinalIgnoreCase) ||
+            normalizedActual.Contains("/publish", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(normalizedActual, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        var path = uri.AbsolutePath.TrimEnd('/');
+        return string.Equals(uri.Host, "note.com", StringComparison.OrdinalIgnoreCase) &&
+               (string.Equals(path, "/notes", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrEmpty(path) ||
+                string.Equals(path, "/404", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Clears stale draft URL metadata when note.com reports that a saved draft was deleted.
+    /// </summary>
+    public bool HandleDeletedNoteDraftDetected(string articleId, string deletedDraftUrl)
+    {
+        var article = AllArticles.FirstOrDefault(a => string.Equals(a.Id, articleId, StringComparison.OrdinalIgnoreCase));
+        if (article is null || article.Status == ArticleStatus.PublishedToNote)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(article.PublishedNoteUrl) || !IsNoteDraftEditUrl(article.PublishedNoteUrl))
+        {
+            return false;
+        }
+
+        _suppressScheduleEditInvalidation = true;
+        try
+        {
+            article.PublishedNoteUrl = null;
+            if (article.Status is ArticleStatus.DraftSavedToNote or ArticleStatus.ReflectedToBlog)
+            {
+                article.Status = ArticleStatus.ReadyToPublish;
+            }
+            var series = SeriesList.FirstOrDefault(s => s.Id == article.SeriesId);
+            Repository.SaveArticle(article, series, Settings.AutoExportMarkdownOnSave);
+            OnPropertyChanged(nameof(FilteredArticles));
+            RefreshDraftReadyArticles();
+        }
+        finally
+        {
+            _suppressScheduleEditInvalidation = false;
+        }
+
+        NoteReflectionLogs.Add($"[{DateTime.Now:HH:mm:ss}] ⚠ note側で下書き（{deletedDraftUrl}）が削除されていたため、新規記事画面（/new）へ切り替えました。");
+        StatusMessage = "note側で下書きが削除されていたため、新規記事作成画面へ切り替えました。";
+        return true;
+    }
+
     private static string NormalizeUrlForComparison(string? url) =>
         (url ?? string.Empty).Trim().TrimEnd('/');
 
@@ -414,6 +526,17 @@ public sealed partial class MainViewModel
     public ICommand DeletePublishedRecordCommand { get; private set; } = null!;
     public ICommand OpenPublishedRecordUrlCommand { get; private set; } = null!;
 
+    // Unified Tag Chip & Support Commands
+    public ICommand AddArticleTagCommand { get; private set; } = null!;
+    public ICommand RemoveArticleTagCommand { get; private set; } = null!;
+    public ICommand SuggestArticleTagsWithAiCommand { get; private set; } = null!;
+    public ICommand RunDuplicateCheckCommand { get; private set; } = null!;
+    public ICommand AddScheduleDraftTagCommand { get; private set; } = null!;
+    public ICommand RemoveScheduleDraftTagCommand { get; private set; } = null!;
+    public ICommand SuggestScheduleDraftTagsWithAiCommand { get; private set; } = null!;
+    public ICommand ScheduleSelectedDraftForPublishCommand { get; private set; } = null!;
+    public ICommand SuggestEditJobTagsWithAiCommand { get; private set; } = null!;
+
     private void InitializePublishingAutomation(
         Func<WebView2?>? autoPublishWebViewProvider,
         INoteBrowserAutomation? browserAutomationOverride)
@@ -502,6 +625,17 @@ public sealed partial class MainViewModel
         SavePublishedRecordCommand = new RelayCommand(SaveSelectedPublishedRecord, () => SelectedPublishedRecord is not null);
         DeletePublishedRecordCommand = new RelayCommand(DeleteSelectedPublishedRecord, () => SelectedPublishedRecord is not null);
         OpenPublishedRecordUrlCommand = new RelayCommand(OpenSelectedPublishedRecordUrl, () => !string.IsNullOrWhiteSpace(SelectedPublishedRecord?.ArticleUrl));
+
+        AddArticleTagCommand = new RelayCommand(AddArticleTagsFromInput, () => SelectedArticle is not null);
+        RemoveArticleTagCommand = new RelayCommand(p => RemoveArticleTag(p as string), p => SelectedArticle is not null && p is string);
+        SuggestArticleTagsWithAiCommand = new AsyncRelayCommand(SuggestCurrentArticleTagsWithAiAsync, () => !IsBusy && SelectedArticle is not null, HandleError);
+        RunDuplicateCheckCommand = new AsyncRelayCommand(RunOnDemandDuplicateCheckAsync, () => !IsBusy && SelectedArticle is not null, HandleError);
+
+        AddScheduleDraftTagCommand = new RelayCommand(AddScheduleDraftTagsFromInput, () => SelectedDraftForSchedule is not null);
+        RemoveScheduleDraftTagCommand = new RelayCommand(p => RemoveScheduleDraftTag(p as string), p => SelectedDraftForSchedule is not null && p is string);
+        SuggestScheduleDraftTagsWithAiCommand = new AsyncRelayCommand(SuggestScheduleDraftTagsWithAiAsync, () => !IsBusy && SelectedDraftForSchedule is not null, HandleError);
+        ScheduleSelectedDraftForPublishCommand = new AsyncRelayCommand(ScheduleSelectedDraftForPublishAsync, () => !IsBusy && SelectedDraftForSchedule is not null, HandleError);
+        SuggestEditJobTagsWithAiCommand = new AsyncRelayCommand(SuggestEditJobTagsWithAiAsync, () => !IsBusy && CanEditSelectedJob, HandleError);
     }
 
     private void LoadPublishingAutomationData()
@@ -603,7 +737,281 @@ public sealed partial class MainViewModel
             : ActivePublishLocks.FirstOrDefault();
 
         UpdateSchedulerAlertBanner();
+        RefreshDraftReadyArticles();
         RelayCommand.RaiseCanExecuteChanged();
+    }
+
+    // -------------------------------------------------------------------------
+    // Unified Tag Chip UI & AI Tag Suggestion + Draft-to-Publish Scheduling
+    // -------------------------------------------------------------------------
+    private void SyncCurrentArticleTagChips()
+    {
+        CurrentArticleTagItems.Clear();
+        if (SelectedArticle is null) return;
+        foreach (var tag in PublishedArticleRecord.NormalizeTags(SelectedArticle.Tags, 10))
+        {
+            CurrentArticleTagItems.Add(tag);
+        }
+        if (SelectedDraftForSchedule?.Id == SelectedArticle.Id)
+        {
+            SyncScheduleDraftTagChips();
+        }
+    }
+
+    private void SyncScheduleDraftTagChips()
+    {
+        ScheduleDraftTagItems.Clear();
+        if (SelectedDraftForSchedule is null) return;
+        foreach (var tag in PublishedArticleRecord.NormalizeTags(SelectedDraftForSchedule.Tags, 10))
+        {
+            ScheduleDraftTagItems.Add(tag);
+        }
+    }
+
+    public void RefreshDraftReadyArticles()
+    {
+        var prevId = SelectedDraftForSchedule?.Id ?? SelectedArticle?.Id;
+        DraftReadyArticles.Clear();
+
+        foreach (var art in AllArticles
+            .Where(a => a.Status != ArticleStatus.PublishedToNote &&
+                        IsValidHttpUrl(a.PublishedNoteUrl) &&
+                        IsNoteDraftEditUrl(a.PublishedNoteUrl!))
+            .OrderByDescending(a => a.UpdatedAt))
+        {
+            DraftReadyArticles.Add(art);
+        }
+
+        OnPropertyChanged(nameof(HasDraftReadyArticles));
+        SelectedDraftForSchedule = !string.IsNullOrWhiteSpace(prevId)
+            ? DraftReadyArticles.FirstOrDefault(a => string.Equals(a.Id, prevId, StringComparison.OrdinalIgnoreCase)) ?? DraftReadyArticles.FirstOrDefault()
+            : DraftReadyArticles.FirstOrDefault();
+    }
+
+    private void AddTagsToArticle(BlogArticle article, string rawInput)
+    {
+        var toAdd = PublishedArticleRecord.NormalizeTags(rawInput, 10);
+        if (toAdd.Count == 0) return;
+
+        var merged = PublishedArticleRecord.NormalizeTags(article.Tags.Concat(toAdd), 10);
+        ApplyArticleTags(article, merged);
+    }
+
+    private void RemoveTagFromArticle(BlogArticle article, string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag)) return;
+        var next = article.Tags
+            .Where(t => !string.Equals(t.Trim().TrimStart('#'), tag.Trim().TrimStart('#'), StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        ApplyArticleTags(article, next);
+    }
+
+    private void ApplyArticleTags(BlogArticle article, List<string> tags)
+    {
+        _suppressScheduleEditInvalidation = true;
+        try
+        {
+            article.Tags = PublishedArticleRecord.NormalizeTags(tags, 10);
+            if (SelectedArticle?.Id == article.Id)
+            {
+                _articleTagsText = article.TagsText;
+                OnPropertyChanged(nameof(ArticleTagsText));
+                SyncCurrentArticleTagChips();
+            }
+            if (SelectedDraftForSchedule?.Id == article.Id)
+            {
+                SyncScheduleDraftTagChips();
+            }
+            var series = SeriesList.FirstOrDefault(s => s.Id == article.SeriesId);
+            Repository.SaveArticle(article, series, Settings.AutoExportMarkdownOnSave);
+        }
+        finally
+        {
+            _suppressScheduleEditInvalidation = false;
+        }
+    }
+
+    private void AddArticleTagsFromInput()
+    {
+        if (SelectedArticle is null || string.IsNullOrWhiteSpace(NewTagInputText)) return;
+        AddTagsToArticle(SelectedArticle, NewTagInputText);
+        NewTagInputText = string.Empty;
+        StatusMessage = "タグを追加しました。";
+    }
+
+    private void RemoveArticleTag(string? tag)
+    {
+        if (SelectedArticle is null || string.IsNullOrWhiteSpace(tag)) return;
+        RemoveTagFromArticle(SelectedArticle, tag);
+        StatusMessage = $"タグ「#{tag}」を削除しました。";
+    }
+
+    private async Task SuggestCurrentArticleTagsWithAiAsync()
+    {
+        if (SelectedArticle is null) return;
+        await SuggestTagsForArticleAsync(SelectedArticle);
+    }
+
+    private void AddScheduleDraftTagsFromInput()
+    {
+        if (SelectedDraftForSchedule is null || string.IsNullOrWhiteSpace(ScheduleNewTagInputText)) return;
+        AddTagsToArticle(SelectedDraftForSchedule, ScheduleNewTagInputText);
+        ScheduleNewTagInputText = string.Empty;
+        StatusMessage = "予約対象記事のタグを追加しました。";
+    }
+
+    private void RemoveScheduleDraftTag(string? tag)
+    {
+        if (SelectedDraftForSchedule is null || string.IsNullOrWhiteSpace(tag)) return;
+        RemoveTagFromArticle(SelectedDraftForSchedule, tag);
+        StatusMessage = $"タグ「#{tag}」を削除しました。";
+    }
+
+    private async Task SuggestScheduleDraftTagsWithAiAsync()
+    {
+        if (SelectedDraftForSchedule is null) return;
+        await SuggestTagsForArticleAsync(SelectedDraftForSchedule);
+    }
+
+    private async Task SuggestTagsForArticleAsync(BlogArticle article)
+    {
+        var maxTags = Math.Clamp(Settings.MaxAutoTags, 1, 10);
+        List<string>? suggested = null;
+
+        await RunBusyAsync("AIで記事に合うタグ候補を提案しています...", async ct =>
+        {
+            var series = SeriesList.FirstOrDefault(s => s.Id == article.SeriesId);
+            var res = await TextAiService.SuggestTagsAsync(article, series, maxTags, Settings, ct);
+            suggested = PublishedArticleRecord.NormalizeTags(res.Tags, maxTags);
+        });
+
+        if (suggested is null) return;
+
+        var existingSet = new HashSet<string>(article.Tags.Select(t => t.Trim().TrimStart('#')), StringComparer.OrdinalIgnoreCase);
+        var newlyAdded = suggested.Where(t => !existingSet.Contains(t)).ToList();
+        if (newlyAdded.Count == 0)
+        {
+            StatusMessage = "AIのタグ候補はすべて登録済みでした。";
+            return;
+        }
+
+        var merged = PublishedArticleRecord.NormalizeTags(article.Tags.Concat(newlyAdded), 10);
+        ApplyArticleTags(article, merged);
+        StatusMessage = $"AI提案タグを追加しました: {string.Join(", ", newlyAdded.Select(t => "#" + t))}（不要なタグは × で削除できます）";
+    }
+
+    private async Task SuggestEditJobTagsWithAiAsync()
+    {
+        if (SelectedScheduleJob is null) return;
+        var article = AllArticles.FirstOrDefault(a => string.Equals(a.Id, SelectedScheduleJob.ArticleId, StringComparison.OrdinalIgnoreCase));
+        if (article is null) return;
+
+        var maxTags = Math.Clamp(Settings.MaxAutoTags, 1, 10);
+        List<string>? suggested = null;
+        await RunBusyAsync("AIでタグ候補を提案しています...", async ct =>
+        {
+            var series = SeriesList.FirstOrDefault(s => s.Id == article.SeriesId);
+            var res = await TextAiService.SuggestTagsAsync(article, series, maxTags, Settings, ct);
+            suggested = PublishedArticleRecord.NormalizeTags(res.Tags, maxTags);
+        });
+
+        if (suggested is null) return;
+        var current = PublishedArticleRecord.NormalizeTags(EditJobTagsText, 10);
+        var merged = PublishedArticleRecord.NormalizeTags(current.Concat(suggested), 10);
+        EditJobTagsText = string.Join(", ", merged);
+        StatusMessage = "AI提案タグを候補欄へ追加しました。不要なタグを編集してから「変更して再予約」を押してください。";
+    }
+
+    private async Task RunOnDemandDuplicateCheckAsync()
+    {
+        if (SelectedArticle is null) return;
+        SaveCurrentArticle(showStatus: false);
+        var article = SelectedArticle;
+
+        DuplicateCheckResult? dupResult = null;
+        await RunBusyAsync("投稿済み記事・予約記事との類似性をチェックしています...", async ct =>
+        {
+            dupResult = await DuplicateChecker.CheckAsync(
+                article,
+                AllPublishedRecords.ToList(),
+                SchedulerService.GetAllJobs(),
+                Settings,
+                ct);
+        });
+
+        if (dupResult is null) return;
+
+        if (!dupResult.HasWarning)
+        {
+            var okMsg = string.IsNullOrWhiteSpace(dupResult.FallbackNotice)
+                ? "投稿済み記事・予約済み記事に重複の可能性がある記事は見つかりませんでした。"
+                : $"重複の可能性がある記事は見つかりませんでした。\n{dupResult.FallbackNotice}";
+            NoteReflectionLogs.Add($"[{DateTime.Now:HH:mm:ss}] ✅ [類似記事チェック] 重複候補なし");
+            StatusMessage = "類似記事チェック: 重複候補はありませんでした。";
+            MessageBox.Show(okMsg, "類似記事チェック", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine(dupResult.Summary);
+        if (!string.IsNullOrWhiteSpace(dupResult.FallbackNotice))
+        {
+            sb.AppendLine(dupResult.FallbackNotice);
+        }
+        sb.AppendLine();
+        foreach (var match in dupResult.Matches.Take(5))
+        {
+            sb.AppendLine($"■ [{match.SourceKindDisplayName} / 類似度: {match.LevelDisplayName}] {match.Title}");
+            sb.AppendLine($"  {match.TimestampLabel}");
+            if (!string.IsNullOrWhiteSpace(match.ArticleUrl))
+            {
+                sb.AppendLine($"  URL: {match.ArticleUrl}");
+            }
+            sb.AppendLine($"  理由: {match.Reason}");
+            sb.AppendLine();
+        }
+        NoteReflectionLogs.Add($"[{DateTime.Now:HH:mm:ss}] ⚠ [類似記事チェック] 類似候補 {dupResult.Matches.Count}件を検出");
+        StatusMessage = $"類似記事チェック: 類似候補 {dupResult.Matches.Count}件を検出しました。";
+        MessageBox.Show(sb.ToString(), "類似記事チェック（警告）", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private async Task ScheduleSelectedDraftForPublishAsync()
+    {
+        var article = SelectedDraftForSchedule;
+        if (article is null)
+        {
+            MessageBox.Show(
+                "予約対象の下書き保存済み記事を選択してください。\n先に「4. note投稿支援」でエディタへ反映し、note側で「下書き保存」を行うと選択できるようになります。",
+                "公開予約",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        if (!IsValidHttpUrl(article.PublishedNoteUrl) || !IsNoteDraftEditUrl(article.PublishedNoteUrl!))
+        {
+            MessageBox.Show(
+                "この記事には有効な note 下書きURLが記録されていません。\n「4. note投稿支援」でエディタへ反映し、note側で「下書き保存」してから再度お試しください。",
+                "公開予約",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        if (!TryParseScheduleDateTime(ScheduleDate, ScheduleTimeText, out var scheduledAt, out var parseErr))
+        {
+            MessageBox.Show(parseErr, "予定日時の入力確認", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        await ScheduleOrRescheduleInternalAsync(
+            article,
+            scheduledAt,
+            PublishTargetMode.Publish,
+            TagSelectionMode.UserSpecified,
+            customTags: PublishedArticleRecord.NormalizeTags(article.Tags, 10),
+            rescheduleJobId: null,
+            noteDraftUrl: article.PublishedNoteUrl);
     }
 
     private void UpdateSchedulerAlertBanner()
@@ -866,17 +1274,16 @@ public sealed partial class MainViewModel
             return;
         }
 
-        var customTags = EditJobTagMode == TagSelectionMode.UserSpecified
-            ? PublishedArticleRecord.NormalizeTags(EditJobTagsText, Math.Clamp(Settings.MaxAutoTags, 1, 10))
-            : null;
+        var customTags = PublishedArticleRecord.NormalizeTags(EditJobTagsText, 10);
 
         await ScheduleOrRescheduleInternalAsync(
             article,
             scheduledAt,
-            EditJobPublishMode,
-            EditJobTagMode,
+            PublishTargetMode.Publish,
+            TagSelectionMode.UserSpecified,
             customTags,
-            rescheduleJobId: SelectedScheduleJob.JobId);
+            rescheduleJobId: SelectedScheduleJob.JobId,
+            noteDraftUrl: SelectedScheduleJob.NoteDraftUrl ?? article.PublishedNoteUrl);
     }
 
     private async Task ScheduleOrRescheduleInternalAsync(
@@ -885,7 +1292,8 @@ public sealed partial class MainViewModel
         PublishTargetMode publishMode,
         TagSelectionMode tagMode,
         List<string>? customTags,
-        string? rescheduleJobId)
+        string? rescheduleJobId,
+        string? noteDraftUrl = null)
     {
         if (!InstanceLock.IsAcquired)
         {
@@ -920,15 +1328,22 @@ public sealed partial class MainViewModel
             return;
         }
 
-        var preCheck = MarkdownService.BuildNoteExpectedVerificationModel(article);
-        if (preCheck.MissingAssetErrors.Count > 0)
+        var isDraftBasedPublish = publishMode == PublishTargetMode.Publish &&
+                                  !string.IsNullOrWhiteSpace(noteDraftUrl) &&
+                                  IsNoteDraftEditUrl(noteDraftUrl);
+
+        if (!isDraftBasedPublish)
         {
-            MessageBox.Show(
-                "予約登録する前に、以下の不足・不備を修正してください:\n\n・" + string.Join("\n・", preCheck.MissingAssetErrors),
-                "予約前チェック",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-            return;
+            var preCheck = MarkdownService.BuildNoteExpectedVerificationModel(article);
+            if (preCheck.MissingAssetErrors.Count > 0)
+            {
+                MessageBox.Show(
+                    "予約登録する前に、以下の不足・不備を修正してください:\n\n・" + string.Join("\n・", preCheck.MissingAssetErrors),
+                    "予約前チェック",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
         }
 
         List<string> finalizedTags = [];
@@ -1001,14 +1416,15 @@ public sealed partial class MainViewModel
             tagMode,
             finalizedTags,
             account,
-            rescheduleJobId);
+            rescheduleJobId,
+            noteDraftUrl);
 
         RefreshScheduleAndHistoryCollections();
         SelectedScheduleJob = ScheduleJobs.FirstOrDefault(j => j.JobId == job.JobId);
-        StatusMessage = $"記事「{article.DisplayTitle}」を {scheduledAt:yyyy/MM/dd HH:mm} に予約しました（アカウント: @{account.AccountId} / タグ確定済み）。";
+        StatusMessage = $"記事「{article.DisplayTitle}」を {scheduledAt:yyyy/MM/dd HH:mm} に公開予約しました（アカウント: @{account.AccountId} / タグ確定済み）。";
         MessageBox.Show(
-            $"投稿予約を登録しました。\n\n記事: {article.DisplayTitle}\n予定日時: {scheduledAt:yyyy/MM/dd HH:mm}\n種別: {job.PublishModeDisplayName}\n確定タグ: {job.ResolvedTagsText}\n対象アカウント: @{account.AccountId}\n\n※ 予約後に記事や画像を変更すると安全のため予約は自動解除されます。",
-            "タイマー投稿予約完了",
+            $"タイマー公開予約を登録しました。\n\n記事: {article.DisplayTitle}\n予定日時: {scheduledAt:yyyy/MM/dd HH:mm}\n確定タグ: {job.ResolvedTagsText}\n対象アカウント: @{account.AccountId}\n対象下書き: {job.NoteDraftUrl ?? "(新規)"}\n\n※ 予定時刻になると保存済みの下書きを開き、設定済みタグを付けて公開します。",
+            "タイマー公開予約完了",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
     }

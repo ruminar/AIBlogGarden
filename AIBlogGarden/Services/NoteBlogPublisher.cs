@@ -25,19 +25,21 @@ public interface IBlogPublisher
 }
 
 /// <summary>
-/// Reflects article title and Markdown body (preserving body {{ILLUSTRATION:id}} markers as
-/// standalone paragraphs while excluding eyecatch markers) into note.com's editor inside WebView2,
-/// and provides read-only pre-publish marker checks.
-/// Strictly never modifies the editor during checks and never performs publishing actions.
+/// Reflects the full article (title, eyecatch image, Markdown body, inline images, and captions)
+/// into the currently open note.com editor inside WebView2 without ever touching or altering
+/// note.com's own "下書き保存" or "公開に進む" buttons.
 /// </summary>
 public sealed class NoteBlogPublisher : IBlogPublisher
 {
+    private readonly ArticleMarkdownService _markdownService;
+
     public string PlatformId => "note";
     public string DisplayName => "note (note.com)";
     public string DefaultEditorUrl => "https://note.com/notes/new";
 
-    public NoteBlogPublisher(ArticleMarkdownService _)
+    public NoteBlogPublisher(ArticleMarkdownService markdownService)
     {
+        _markdownService = markdownService;
     }
 
     public async Task<NoteReflectionResult> ReflectToEditorAsync(
@@ -74,114 +76,106 @@ public sealed class NoteBlogPublisher : IBlogPublisher
             return new NoteReflectionResult
             {
                 Success = false,
-                Summary = "note.comの記事編集画面を開いてログインした状態で実行してください（右側の手動コピー支援も利用できます）。",
+                Summary = "note.comの記事編集画面を開いてログインした状態で実行してください（右側の折りたたみ内にある手動コピー支援も利用できます）。",
                 Logs = logs
             };
         }
 
         Log($"note編集画面を検出しました ({check.Url})");
 
-        // 2. Set article title via native React textarea setter
-        if (check.HasTitle && !string.IsNullOrWhiteSpace(article.Title))
+        // 2. Build expected model (also validates generated image paths)
+        var expected = _markdownService.BuildNoteExpectedVerificationModel(article);
+
+        // 3. Set article title via native React textarea setter
+        if (check.HasTitle && !string.IsNullOrWhiteSpace(expected.ExpectedTitle))
         {
-            var titleJson = JsonSerializer.Serialize(article.Title);
-            var setTitleScript = $$"""
-(() => {
-  const ta = document.querySelector('textarea[placeholder*="タイトル"], textarea[placeholder*="記事タイトル"], textarea[data-testid*="title"]');
-  if (!ta) return false;
-  ta.focus();
-  const descriptor = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
-  if (descriptor && descriptor.set) {
-    descriptor.set.call(ta, {{titleJson}});
-  } else {
-    ta.value = {{titleJson}};
-  }
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
-  ta.dispatchEvent(new Event('change', { bubbles: true }));
-  return true;
-})()
-""";
-            await webView.ExecuteScriptAsync(setTitleScript);
-            Log($"タイトルを反映しました: {article.Title}");
-            await Task.Delay(250, ct);
+            await WebView2NoteBrowserAutomation.SetTitleCoreAsync(webView, expected.ExpectedTitle, ct);
+            Log($"タイトルを反映しました: {expected.ExpectedTitle}");
         }
 
-        // 3. Focus editor & optionally clear existing body
+        // 4. Reliably clear existing ProseMirror body via Selection + CDP Backspace
         if (clearExistingBody)
         {
-            await webView.ExecuteScriptAsync("""
-(() => {
-  const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
-  if (!pm) return false;
-  pm.focus();
-  document.execCommand('selectAll', false, null);
-  document.execCommand('delete', false, null);
-  return true;
-})()
-""");
+            await WebView2NoteBrowserAutomation.ClearEditorBodyCoreAsync(webView, ct);
             Log("既存本文をクリアしました。");
-            await Task.Delay(250, ct);
         }
 
-        // 4. Reflect body using BOTH note-compatible HTML (prevents empty blockquotes / broken nested lists)
-        //    and normalized plain-text Markdown, preserving body {{ILLUSTRATION:id}} markers as independent paragraphs.
-        var bodyWithMarkers = ArticleMarkdownService.BuildNoteBodyMarkdownWithMarkers(article);
-        var bodyHtmlWithMarkers = ArticleMarkdownService.BuildNoteClipboardHtml(article);
-        var keptMarkers = ArticleMarkdownService.FindRemainingMarkers(bodyWithMarkers, article);
-
-        if (!string.IsNullOrWhiteSpace(bodyWithMarkers))
+        // 5. Upload eyecatch image if present and ready
+        if (expected.Eyecatch is not null)
         {
-            var textPayload = JsonSerializer.Serialize(bodyWithMarkers);
-            var htmlPayload = JsonSerializer.Serialize(bodyHtmlWithMarkers);
-            await webView.ExecuteScriptAsync($$"""
-(() => {
-  const pm = document.querySelector('.ProseMirror[contenteditable="true"], [contenteditable="true"].ProseMirror');
-  if (!pm) return false;
-  pm.focus();
-  const sel = window.getSelection();
-  const range = document.createRange();
-  range.selectNodeContents(pm);
-  range.collapse(false);
-  sel.removeAllRanges();
-  sel.addRange(range);
+            Log($"見出し画像（アイキャッチ）「{expected.Eyecatch.Title}」を反映中...");
+            var eyeReplaced = await WebView2NoteBrowserAutomation.UploadEyecatchImageCoreAsync(
+                webView,
+                expected.Eyecatch.AbsoluteImagePath,
+                replaceExisting: true,
+                ct);
+            Log(eyeReplaced
+                ? "見出し画像を反映しました。"
+                : "見出し画像は既に設定済みのため維持しました（差し替える場合は note 上で見出し画像を削除してから再反映してください）。");
+        }
 
-  const dt = new DataTransfer();
-  dt.setData('text/html', {{htmlPayload}});
-  dt.setData('text/plain', {{textPayload}});
-  const pasteEvent = new ClipboardEvent('paste', {
-    clipboardData: dt,
-    bubbles: true,
-    cancelable: true
-  });
-  pm.dispatchEvent(pasteEvent);
-  return true;
-})()
-""");
-            await Task.Delay(350, ct);
-            Log($"本文を反映しました（{bodyWithMarkers.Length}文字 / 挿入位置マーカー {keptMarkers.Count}件を独立段落として維持）。");
+        // 6. Sequentially insert body text segments & inline images (+ captions) in exact order
+        var bodyBlocks = _markdownService.BuildNoteBodyBlocksExcludingEyecatch(article);
+        int insertedImages = 0;
+        foreach (var block in bodyBlocks)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (block.Kind == NoteContentBlockKind.MarkdownText)
+            {
+                var html = ArticleMarkdownService.BuildNoteClipboardHtmlFromMarkdownSegment(block.Text);
+                var plain = ArticleMarkdownService.NormalizeBlockquotesForNote(block.Text, forHtmlRendering: false);
+                await WebView2NoteBrowserAutomation.InsertBodyHtmlSegmentCoreAsync(webView, html, plain, ct);
+            }
+            else if (block.Kind == NoteContentBlockKind.Image)
+            {
+                if (!string.IsNullOrWhiteSpace(block.AbsoluteImagePath))
+                {
+                    insertedImages++;
+                    Log($"本文挿絵 {insertedImages}枚目を挿入中...");
+                    await WebView2NoteBrowserAutomation.InsertInlineImageCoreAsync(webView, block.AbsoluteImagePath, block.Caption, ct);
+                    Log($"本文挿絵 {insertedImages}枚目を挿入しました{(string.IsNullOrWhiteSpace(block.Caption) ? string.Empty : "（キャプション設定済み）")}。");
+                }
+                else
+                {
+                    var slotTitle = article.Illustrations.FirstOrDefault(s => string.Equals(s.Id, block.SlotId, StringComparison.OrdinalIgnoreCase))?.Title;
+                    Log($"⚠ 未生成のイラスト枠をスキップしました（{slotTitle ?? block.SlotId ?? "不明"}）。");
+                }
+            }
+        }
+
+        var currentEditorUrl = webView.Source;
+
+        // 7. Automatic post-reflection integrity check (read-only)
+        string verificationSuffix = string.Empty;
+        if (expected.MissingAssetErrors.Count == 0)
+        {
+            var snapshot = await WebView2NoteBrowserAutomation.CaptureEditorSnapshotCoreAsync(webView, ct);
+            var validation = ArticleMarkdownService.ValidateEditorSnapshot(expected, snapshot, article);
+            if (validation.IsValid)
+            {
+                Log("✅ 反映後の整合性チェックに合格しました（本文・見出し画像・挿絵の件数/順序・キャプション一致）。");
+                verificationSuffix = "整合性チェックも合格しています。";
+            }
+            else
+            {
+                var errText = string.Join(" / ", validation.Errors);
+                Log($"⚠ 反映後チェックで差異を検出しました: {errText}");
+                verificationSuffix = $"※確認点: {errText}";
+            }
         }
         else
         {
-            Log("反映する本文がありませんでした。");
+            Log($"⚠ 未生成のイラストがあるため一部画像をスキップしました: {string.Join(" / ", expected.MissingAssetErrors)}");
+            verificationSuffix = "（※未生成イラストはスキップしました）";
         }
 
-        if (keptMarkers.Count > 0)
-        {
-            Log("右側の各イラストの「コピー」ボタンを押すと、該当マーカーをハイライト検索しつつ画像をコピーできます。");
-        }
+        Log("内容をご確認のうえ、note 画面の「下書き保存」または「公開に進む」をご自身で操作してください。");
 
-        if (article.Illustrations.Any(i => i.IsEyecatch))
-        {
-            Log("アイキャッチ画像は本文マーカーとは分離しています。従来どおりnoteの見出し画像欄へ設定してください。");
-        }
-
-        Log("イラスト差し替え後、「投稿前確認」でマーカーの残存がないか確認のうえ、公開操作はご自身で行ってください。");
         return new NoteReflectionResult
         {
             Success = true,
-            Summary = keptMarkers.Count > 0
-                ? $"タイトル・本文（イラスト挿入位置マーカー {keptMarkers.Count}件を含む）をnoteへ反映しました。"
-                : "タイトル・本文をnoteへ反映しました。内容を確認し、公開操作はご自身で行ってください。",
+            EditorUrl = currentEditorUrl,
+            Summary = $"タイトル・本文・画像（挿絵 {insertedImages}枚{(expected.Eyecatch is not null ? "＋見出し画像" : string.Empty)}）を note エディタへ反映しました。{verificationSuffix}\n内容を確認後、note の「下書き保存」または「公開に進む」を行ってください。",
             Logs = logs
         };
     }

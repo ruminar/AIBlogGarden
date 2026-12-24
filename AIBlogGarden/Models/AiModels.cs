@@ -122,6 +122,7 @@ public sealed class NoteReflectionResult
 {
     public bool Success { get; set; }
     public string Summary { get; set; } = string.Empty;
+    public string? EditorUrl { get; set; }
     public List<string> Logs { get; set; } = [];
 }
 

@@ -31,6 +31,7 @@ public interface INoteBrowserAutomation
 {
     Task<NoteAccountInfo> GetCurrentAccountAsync(string noteBaseUrl, CancellationToken ct = default);
     Task<string> NavigateToNewEditorAsync(string newArticleUrl, CancellationToken ct = default);
+    Task<string> OpenDraftEditorAsync(string draftEditUrl, CancellationToken ct = default) => NavigateToNewEditorAsync(draftEditUrl, ct);
     Task SetTitleAsync(string title, CancellationToken ct = default);
     Task UploadEyecatchImageAsync(string absoluteImagePath, CancellationToken ct = default);
     Task InsertBodyHtmlSegmentAsync(string html, string plainText, CancellationToken ct = default);

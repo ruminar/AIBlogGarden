@@ -662,6 +662,78 @@ public sealed class PublishAutomationTests : IDisposable
         Assert.Contains(".article-body h2, .article-body h3 { color: #f8fafc !important; }", darkHtml);
     }
 
+    [Fact]
+    public void IsDeletedDraftRedirectUrl_DetectsNoteArticlesListRedirect_AndIgnoresEditorOrLogin()
+    {
+        const string draftUrl = "https://editor.note.com/notes/n1234567890ab/edit/";
+
+        Assert.True(AIBlogGarden.ViewModels.MainViewModel.IsDeletedDraftRedirectUrl(draftUrl, "https://note.com/notes"));
+        Assert.True(AIBlogGarden.ViewModels.MainViewModel.IsDeletedDraftRedirectUrl(draftUrl, "https://note.com/notes/"));
+        Assert.True(AIBlogGarden.ViewModels.MainViewModel.IsDeletedDraftRedirectUrl(draftUrl, "https://note.com/notes?status=draft"));
+        Assert.True(AIBlogGarden.ViewModels.MainViewModel.IsDeletedDraftRedirectUrl(draftUrl, "https://note.com/"));
+
+        Assert.False(AIBlogGarden.ViewModels.MainViewModel.IsDeletedDraftRedirectUrl(draftUrl, "https://editor.note.com/notes/n1234567890ab/edit/"));
+        Assert.False(AIBlogGarden.ViewModels.MainViewModel.IsDeletedDraftRedirectUrl(draftUrl, "https://editor.note.com/notes/n1234567890ab/publish/"));
+        Assert.False(AIBlogGarden.ViewModels.MainViewModel.IsDeletedDraftRedirectUrl(draftUrl, "https://note.com/login"));
+        Assert.False(AIBlogGarden.ViewModels.MainViewModel.IsDeletedDraftRedirectUrl("https://editor.note.com/new", "https://note.com/notes"));
+    }
+
+    [Fact]
+    public async Task DraftToPublishSchedule_OpensExistingDraftWithoutReuploading_AndPublishesWithFinalizedTags()
+    {
+        var (paths, markdown, repo) = CreateWorkspace("draft_to_publish");
+        var article = CreateSampleArticleWithImages(paths, repo, "art-d2p", includeEyecatch: true, caption: "黒猫");
+        article.PublishedNoteUrl = "https://editor.note.com/notes/n_saved_draft_1/edit/";
+        article.Status = ArticleStatus.DraftSavedToNote;
+        repo.SaveArticle(article, exportStandaloneFiles: false);
+
+        using var coordinator = new PublishExecutionCoordinator(repo);
+        var browser = new FakeNoteBrowserAutomation(markdown, article);
+        var autoService = new NoteAutoPublishService(markdown, repo, coordinator, browser);
+
+        var now = new DateTimeOffset(2026, 12, 24, 19, 0, 0, TimeSpan.FromHours(9));
+        var settings = new AppSettings();
+        var alice = new NoteAccountInfo { IsLoggedIn = true, AccountId = "alice", DisplayName = "Alice" };
+
+        using var scheduler = new PublishSchedulerService(
+            repo,
+            coordinator,
+            autoService,
+            id => id == article.Id ? article : null,
+            () => settings,
+            clock: () => now);
+
+        var job = scheduler.ScheduleArticle(
+            article,
+            now.AddMinutes(-1),
+            PublishTargetMode.Publish,
+            TagSelectionMode.UserSpecified,
+            ["創作", "黒猫"],
+            alice,
+            rescheduleJobId: null,
+            noteDraftUrl: article.PublishedNoteUrl);
+
+        Assert.Equal("https://editor.note.com/notes/n_saved_draft_1/edit/", job.NoteDraftUrl);
+
+        await scheduler.ProcessDueJobsAsync(isStartupOrResume: false);
+
+        var done = scheduler.GetJob(job.JobId)!;
+        Assert.Equal(ScheduledJobStatus.Succeeded, done.Status);
+        Assert.Equal(1, browser.OpenDraftCallCount);
+        Assert.Equal(0, browser.NavigateNewCallCount);
+        Assert.Equal(1, browser.PublishCallCount);
+    }
+
+    [Fact]
+    public void ComboBoxModels_ToString_ReturnsReadableDisplayName()
+    {
+        var opt = new AIBlogGarden.ViewModels.SeriesOptionItem { SeriesId = null, DisplayName = "すべての記事" };
+        Assert.Equal("すべての記事", opt.ToString());
+
+        var art = new BlogArticle { Title = "星見の魔法学院" };
+        Assert.Equal("星見の魔法学院", art.ToString());
+    }
+
     private (PortablePathService Paths, ArticleMarkdownService Markdown, WorkspaceRepository Repo) CreateWorkspace(string name)
     {
         var dir = Path.Combine(_tempRoot, name);
@@ -786,6 +858,8 @@ public sealed class PublishAutomationTests : IDisposable
         public bool SimulatePreCommitTagMismatch { get; set; }
         public int DraftSaveCallCount { get; private set; }
         public int PublishCallCount { get; private set; }
+        public int OpenDraftCallCount { get; private set; }
+        public int NavigateNewCallCount { get; private set; }
 
         public FakeNoteBrowserAutomation(ArticleMarkdownService markdown, BlogArticle article)
         {
@@ -796,8 +870,17 @@ public sealed class PublishAutomationTests : IDisposable
         public Task<NoteAccountInfo> GetCurrentAccountAsync(string noteBaseUrl, CancellationToken ct = default) =>
             Task.FromResult(LoggedInAccount);
 
-        public Task<string> NavigateToNewEditorAsync(string newArticleUrl, CancellationToken ct = default) =>
-            Task.FromResult("https://note.com/notes/n_fake_draft/edit");
+        public Task<string> NavigateToNewEditorAsync(string newArticleUrl, CancellationToken ct = default)
+        {
+            NavigateNewCallCount++;
+            return Task.FromResult("https://note.com/notes/n_fake_draft/edit");
+        }
+
+        public Task<string> OpenDraftEditorAsync(string draftEditUrl, CancellationToken ct = default)
+        {
+            OpenDraftCallCount++;
+            return Task.FromResult(draftEditUrl);
+        }
 
         public Task SetTitleAsync(string title, CancellationToken ct = default) => Task.CompletedTask;
         public Task UploadEyecatchImageAsync(string absoluteImagePath, CancellationToken ct = default) => Task.CompletedTask;

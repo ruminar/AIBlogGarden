@@ -358,6 +358,7 @@ public sealed class AutoPublishOptions
     public string? JobId { get; set; }
     public string? ExpectedNoteAccountId { get; set; }
     public string? ExpectedArticleContentHash { get; set; }
+    public string? ExistingDraftUrl { get; set; }
 }
 
 public sealed class AutoPublishResult

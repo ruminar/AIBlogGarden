@@ -4,32 +4,133 @@
              xmlns:infra="clr-namespace:AIBlogGarden.Infrastructure">
     <Grid Margin="14">
         <TabControl BorderThickness="0" Background="Transparent">
-            <!-- Tab 1: Scheduled Publishing Queue & Anti-Double-Submit Locks -->
-            <TabItem Header="⏰ タイマー投稿キュー &amp; 二重送信ロック">
+            <!-- Tab 1: Scheduled Draft-to-Publish Queue & Anti-Double-Submit Locks -->
+            <TabItem Header="⏰ タイマー公開予約 &amp; 二重送信ロック">
                 <infra:SplitPanelGrid Margin="0,10,0,0" PanelWidth="{Binding Settings.PanelWidths.ScheduleList}">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="340" MinWidth="260" />
+                        <ColumnDefinition Width="380" MinWidth="300" />
                         <ColumnDefinition Width="12" />
                         <ColumnDefinition Width="*" MinWidth="420" />
                     </Grid.ColumnDefinitions>
 
                     <GridSplitter Style="{StaticResource PanelSplitterStyle}" />
 
-                    <!-- Left: Queue & Active Locks List -->
+                    <!-- Left: New Schedule Registration + Queue + Active Locks -->
                     <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="10">
                         <DockPanel>
-                            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                                <TextBlock Text="⏰ 投稿予約一覧" Style="{StaticResource SectionTitleStyle}" Margin="4,0,0,4" />
-                                <TextBlock Text="予定時刻になると1件ずつ自動投稿します（予約実行時はAI呼出なし・予約時確定内容を使用）。"
-                                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="4,0,4,6" />
-                            </StackPanel>
+                            <!-- New Draft-to-Publish Schedule Card -->
+                            <Border DockPanel.Dock="Top"
+                                    Background="{DynamicResource AutoPublishPanelBgBrush}"
+                                    BorderBrush="{DynamicResource AccentBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="10"
+                                    Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="➕ 下書き記事のタイマー公開予約" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4" />
+                                    <TextBlock Text="「4. note投稿支援」で note に下書き保存した記事を選び、設定時刻に公開へ切り替えます。"
+                                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
+
+                                    <!-- Empty state hint -->
+                                    <Border Background="{DynamicResource WarningBgBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,8"
+                                            Visibility="{Binding HasDraftReadyArticles, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                        <TextBlock Text="下書き保存済みの記事がありません。先に「4. note投稿支援」でエディタへ反映し、note 側で「下書き保存」を行ってください。"
+                                                   FontSize="11" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
+                                    </Border>
+
+                                    <TextBlock Text="対象の下書き記事" Style="{StaticResource FieldLabelStyle}" />
+                                    <ComboBox ItemsSource="{Binding DraftReadyArticles}"
+                                              SelectedItem="{Binding SelectedDraftForSchedule, Mode=TwoWay}"
+                                              DisplayMemberPath="DisplayTitle"
+                                              IsEnabled="{Binding HasDraftReadyArticles}"
+                                              Margin="0,0,0,8" />
+
+                                    <!-- Tags for selected draft -->
+                                    <DockPanel Margin="0,0,0,4">
+                                        <Button DockPanel.Dock="Right"
+                                                Content="✨ AIで設定支援"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="8,3"
+                                                FontSize="11"
+                                                Command="{Binding SuggestScheduleDraftTagsWithAiCommand}"
+                                                ToolTip="記事内容からAIがタグ候補を追加します。不要なタグは × で削除できます。" />
+                                        <TextBlock Text="公開時に設定するタグ" Style="{StaticResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0" />
+                                    </DockPanel>
+
+                                    <ItemsControl ItemsSource="{Binding ScheduleDraftTagItems}" Margin="0,0,0,4">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource AccentSoftBrush}"
+                                                        BorderBrush="{DynamicResource AccentBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="12"
+                                                        Padding="7,2"
+                                                        Margin="0,0,4,4">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding StringFormat='#{0}'}"
+                                                                   FontSize="11"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource NavTabActiveFgBrush}"
+                                                                   VerticalAlignment="Center" />
+                                                        <Button Content="×"
+                                                                Margin="4,0,0,0"
+                                                                Padding="2,0"
+                                                                FontSize="10.5"
+                                                                FontWeight="Bold"
+                                                                Background="Transparent"
+                                                                BorderThickness="0"
+                                                                Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                Cursor="Hand"
+                                                                Command="{Binding DataContext.RemoveScheduleDraftTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip="このタグを削除" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <DockPanel Margin="0,0,0,8">
+                                        <Button DockPanel.Dock="Right" Content="追加" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="11" Margin="6,0,0,0"
+                                                Command="{Binding AddScheduleDraftTagCommand}" />
+                                        <TextBox x:Name="ScheduleNewTagTextBox"
+                                                 Text="{Binding ScheduleNewTagInputText, UpdateSourceTrigger=PropertyChanged}"
+                                                 KeyDown="ScheduleNewTagTextBox_KeyDown"
+                                                 FontSize="11.5"
+                                                 ToolTip="タグを入力して Enter または「追加」" />
+                                    </DockPanel>
+
+                                    <TextBlock Text="公開予定日時（登録時に重複チェックを実施）" Style="{StaticResource FieldLabelStyle}" />
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="74" />
+                                        </Grid.ColumnDefinitions>
+                                        <DatePicker Grid.Column="0" SelectedDate="{Binding ScheduleDate, Mode=TwoWay}" />
+                                        <TextBox Grid.Column="2" Text="{Binding ScheduleTimeText, UpdateSourceTrigger=PropertyChanged}" ToolTip="HH:mm 例: 19:00" />
+                                    </Grid>
+
+                                    <Button Content="⏰ この日時で公開予約を登録"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Command="{Binding ScheduleSelectedDraftForPublishCommand}"
+                                            HorizontalAlignment="Stretch" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock DockPanel.Dock="Top" Text="⏰ 登録済みの公開予約一覧" Style="{StaticResource FieldLabelStyle}" Margin="4,0,0,6" />
 
                             <!-- Active Per-Article Anti-Double-Submit Locks -->
                             <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                                 <TextBlock Text="🔒 二重送信防止ロック（全経路共通）" Style="{StaticResource FieldLabelStyle}" Margin="2,0,0,4" />
                                 <ListBox ItemsSource="{Binding ActivePublishLocks}"
                                          SelectedItem="{Binding SelectedPublishLock, Mode=TwoWay}"
-                                         MaxHeight="135"
+                                         MaxHeight="110"
                                          BorderBrush="{DynamicResource BorderBrush}"
                                          BorderThickness="1"
                                          Background="{DynamicResource WarningBgBrush}">
@@ -66,10 +167,7 @@
                                                 <TextBlock DockPanel.Dock="Left" Text="{Binding StatusDisplayName}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
                                                 <TextBlock DockPanel.Dock="Right" Text="{Binding ScheduledAt, StringFormat='yyyy/MM/dd HH:mm'}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
                                             </DockPanel>
-                                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                                <TextBlock Text="{Binding PublishModeDisplayName}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,0" />
-                                                <TextBlock Text="{Binding ResolvedTagsText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
+                                            <TextBlock Text="{Binding ResolvedTagsText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
@@ -82,8 +180,8 @@
                         <Grid>
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                         Visibility="{Binding HasSelectedScheduleJob, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
-                                <TextBlock Text="⏰ 予約投稿はまだ登録されていません" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,6" />
-                                <TextBlock Text="「4. note投稿支援」画面から記事ごとに予定日時を指定して予約できます。" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                                <TextBlock Text="⏰ 公開予約を選択または登録してください" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,6" />
+                                <TextBlock Text="左上の「下書き記事のタイマー公開予約」から、note に下書き保存した記事の公開時刻を設定できます。" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" />
                             </StackPanel>
 
                             <ScrollViewer VerticalScrollBarVisibility="Auto"
@@ -91,7 +189,7 @@
                                 <StackPanel>
                                     <DockPanel Margin="0,0,0,10">
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                            <Button Content="▶ 今すぐ実行" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RunSelectedScheduleJobNowCommand}" Margin="0,0,6,0" />
+                                            <Button Content="▶ 今すぐ公開" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding RunSelectedScheduleJobNowCommand}" Margin="0,0,6,0" />
                                             <Button Content="🚫 予約取消" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding CancelSelectedScheduleJobCommand}" Margin="0,0,6,0" />
                                             <Button Content="🗑 履歴削除" Style="{StaticResource DangerButtonStyle}" Command="{Binding DeleteSelectedScheduleJobCommand}" />
                                         </StackPanel>
@@ -133,18 +231,15 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- Edit / Re-schedule Form -->
+                                    <!-- Simplified Edit / Re-schedule Form -->
                                     <Border Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
                                         <StackPanel>
-                                            <TextBlock Text="予約内容の変更・再予約（再予約時に重複チェックとタグ確定を再実行します）" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,8" />
+                                            <TextBlock Text="予約日時・タグの変更（変更時に重複チェックを再実行します）" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,8" />
                                             <Grid Margin="0,0,0,8">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="150" />
+                                                    <ColumnDefinition Width="160" />
                                                     <ColumnDefinition Width="8" />
                                                     <ColumnDefinition Width="95" />
-                                                    <ColumnDefinition Width="12" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="12" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <StackPanel Grid.Column="0">
@@ -155,17 +250,17 @@
                                                     <TextBlock Text="時刻 (HH:mm)" Style="{StaticResource FieldLabelStyle}" />
                                                     <TextBox Text="{Binding EditJobTimeText, UpdateSourceTrigger=PropertyChanged}" />
                                                 </StackPanel>
-                                                <StackPanel Grid.Column="4">
-                                                    <TextBlock Text="投稿種別" Style="{StaticResource FieldLabelStyle}" />
-                                                    <ComboBox ItemsSource="{Binding PublishTargetModes}" SelectedItem="{Binding EditJobPublishMode, Mode=TwoWay}" />
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="6">
-                                                    <TextBlock Text="タグ方式" Style="{StaticResource FieldLabelStyle}" />
-                                                    <ComboBox ItemsSource="{Binding TagSelectionModes}" SelectedItem="{Binding EditJobTagMode, Mode=TwoWay}" />
-                                                </StackPanel>
                                             </Grid>
 
-                                            <TextBlock Text="確定タグ（ユーザー指定時はカンマ区切り編集可 / AI自動決定時は再予約時に再生成）" Style="{StaticResource FieldLabelStyle}" />
+                                            <DockPanel Margin="0,0,0,4">
+                                                <Button DockPanel.Dock="Right"
+                                                        Content="✨ AIで設定支援"
+                                                        Style="{StaticResource SecondaryButtonStyle}"
+                                                        Padding="8,3"
+                                                        FontSize="11"
+                                                        Command="{Binding SuggestEditJobTagsWithAiCommand}" />
+                                                <TextBlock Text="公開時に設定するタグ（カンマ区切り・不要なタグは削除可）" Style="{StaticResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0" />
+                                            </DockPanel>
                                             <DockPanel>
                                                 <Button DockPanel.Dock="Right" Content="💾 変更して再予約" Style="{StaticResource PrimaryButtonStyle}"
                                                         Command="{Binding RescheduleSelectedJobCommand}" Margin="8,0,0,0" />
@@ -174,12 +269,14 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- Result URL -->
+                                    <!-- Draft / Published URL -->
                                     <DockPanel Margin="0,0,0,10">
                                         <Button DockPanel.Dock="Right" Content="🌐 ブラウザで開く" Style="{StaticResource SecondaryButtonStyle}"
-                                                Command="{Binding OpenSelectedJobUrlCommand}" Margin="8,0,0,0" />
+                                                Command="{Binding OpenSelectedJobUrlCommand}" Margin="8,0,0,0" VerticalAlignment="Bottom" />
                                         <StackPanel>
-                                            <TextBlock Text="note 記事 / 下書きURL" Style="{StaticResource FieldLabelStyle}" />
+                                            <TextBlock Text="対象下書きURL" Style="{StaticResource FieldLabelStyle}" />
+                                            <TextBox Text="{Binding SelectedScheduleJob.NoteDraftUrl, Mode=OneWay}" IsReadOnly="True" Margin="0,0,0,6" />
+                                            <TextBlock Text="公開済み記事URL" Style="{StaticResource FieldLabelStyle}" />
                                             <TextBox Text="{Binding SelectedScheduleJob.PublishedNoteUrl, Mode=OneWay}" IsReadOnly="True" />
                                         </StackPanel>
                                     </DockPanel>

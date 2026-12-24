@@ -326,7 +326,8 @@ public sealed class PublishSchedulerService : IDisposable
         TagSelectionMode tagMode,
         IReadOnlyList<string> finalizedTags,
         NoteAccountInfo accountInfo,
-        string? rescheduleJobId = null)
+        string? rescheduleJobId = null,
+        string? noteDraftUrl = null)
     {
         if (!accountInfo.IsLoggedIn || string.IsNullOrWhiteSpace(accountInfo.AccountId))
         {
@@ -370,6 +371,10 @@ public sealed class PublishSchedulerService : IDisposable
                 existing.ArticleContentHash = contentHash;
                 existing.ExpectedNoteAccountId = accountInfo.AccountId;
                 existing.ExpectedNoteAccountDisplayName = accountInfo.DisplayName;
+                if (!string.IsNullOrWhiteSpace(noteDraftUrl))
+                {
+                    existing.NoteDraftUrl = noteDraftUrl.Trim();
+                }
                 existing.Status = ScheduledJobStatus.Pending;
                 existing.ErrorMessage = null;
                 existing.TagNoticeMessage = null;
@@ -402,6 +407,9 @@ public sealed class PublishSchedulerService : IDisposable
                     ArticleContentHash = contentHash,
                     ExpectedNoteAccountId = accountInfo.AccountId,
                     ExpectedNoteAccountDisplayName = accountInfo.DisplayName,
+                    NoteDraftUrl = !string.IsNullOrWhiteSpace(noteDraftUrl)
+                        ? noteDraftUrl.Trim()
+                        : (article.PublishedNoteUrl is { } u && u.Contains("/notes/", StringComparison.OrdinalIgnoreCase) && u.Contains("/edit", StringComparison.OrdinalIgnoreCase) ? u.Trim() : null),
                     Status = ScheduledJobStatus.Pending,
                     CreatedAt = now,
                     UpdatedAt = now,
@@ -784,7 +792,8 @@ public sealed class PublishSchedulerService : IDisposable
             Source = PublishExecutionSource.Scheduled,
             JobId = job.JobId,
             ExpectedNoteAccountId = job.ExpectedNoteAccountId,
-            ExpectedArticleContentHash = job.ArticleContentHash
+            ExpectedArticleContentHash = job.ArticleContentHash,
+            ExistingDraftUrl = job.NoteDraftUrl
         };
 
         IsRunningJob = true;

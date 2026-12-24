@@ -183,9 +183,17 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="タグ:" VerticalAlignment="Center" Margin="0,0,8,0" Style="{StaticResource FieldLabelStyle}" />
                     <TextBox Grid.Column="1" Text="{Binding ArticleTagsText, UpdateSourceTrigger=PropertyChanged}" ToolTip="カンマまたはスペース区切り（例: 日記, 猫, エッセイ）" />
+                    <Button Grid.Column="2"
+                            Content="✨ AIで設定支援"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="10,5"
+                            Margin="6,0,0,0"
+                            Command="{Binding SuggestArticleTagsWithAiCommand}"
+                            ToolTip="記事内容からAIがタグ候補を追加します（不要なタグは削除できます）" />
                 </Grid>
 
                 <!-- Markdown Formatting Toolbar -->
