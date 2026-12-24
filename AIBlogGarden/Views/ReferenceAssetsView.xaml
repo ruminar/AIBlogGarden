@@ -13,7 +13,7 @@
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="🖼 参考画像・キャラクターシートライブラリ" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,12,0" />
                     <TextBlock Text="登録した画像はアプリフォルダ内に保存され、複数の記事・作画指示で繰り返し再利用できます。"
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button Content="＋ 参考画像を登録（複数選択可）" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ImportReferenceAssetsCommand}" Margin="0,0,8,0" />
@@ -35,6 +35,7 @@
             <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="12">
                 <ListBox ItemsSource="{Binding ReferenceAssets}"
                          SelectedItem="{Binding SelectedReferenceAsset, Mode=TwoWay}"
+                         ItemContainerStyle="{StaticResource GalleryCardListBoxItemStyle}"
                          BorderThickness="0"
                          Background="Transparent"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -45,16 +46,14 @@
                     </ListBox.ItemsPanel>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="8" Margin="4" Background="#FFFFFF" Width="170">
-                                <StackPanel>
-                                    <Border Height="125" CornerRadius="7" Background="#F1F5F9" ClipToBounds="True" Margin="0,0,0,8">
-                                        <Image Source="{Binding AbsoluteImagePath, Converter={StaticResource FilePathToImage}, ConverterParameter=320}" Stretch="UniformToFill" />
-                                    </Border>
-                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding CategoryDisplayName}" FontSize="11" Foreground="{StaticResource AccentBrush}" Margin="0,2,0,0" />
-                                    <TextBlock Text="{Binding PromptHint}" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                                </StackPanel>
-                            </Border>
+                            <StackPanel Width="154">
+                                <Border Height="125" CornerRadius="7" Background="{DynamicResource MediaPlaceholderBrush}" ClipToBounds="True" Margin="0,0,0,8">
+                                    <Image Source="{Binding AbsoluteImagePath, Converter={StaticResource FilePathToImage}, ConverterParameter=320}" Stretch="UniformToFill" />
+                                </Border>
+                                <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding CategoryDisplayName}" FontSize="11" Foreground="{DynamicResource AccentBrush}" Margin="0,2,0,0" />
+                                <TextBlock Text="{Binding PromptHint}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                            </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -65,13 +64,13 @@
                 <Grid>
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                 Visibility="{Binding HasSelectedReferenceAsset, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
-                        <TextBlock Text="画像を選択するか、新規登録してください。" Foreground="{StaticResource TextSecondaryBrush}" />
+                        <TextBlock Text="画像を選択するか、新規登録してください。" Foreground="{DynamicResource TextSecondaryBrush}" />
                     </StackPanel>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                   Visibility="{Binding HasSelectedReferenceAsset, Converter={StaticResource BoolToVis}}">
                         <StackPanel DataContext="{Binding SelectedReferenceAsset}">
-                            <Border Height="200" CornerRadius="10" Background="#F1F5F9" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Margin="0,0,0,12" ClipToBounds="True">
+                            <Border Height="200" CornerRadius="10" Background="{DynamicResource MediaPlaceholderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="0,0,0,12" ClipToBounds="True">
                                 <Image Source="{Binding AbsoluteImagePath, Converter={StaticResource FilePathToImage}}" Stretch="Uniform" />
                             </Border>
 

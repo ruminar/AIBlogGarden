@@ -19,6 +19,7 @@ public partial class MainWindow : Window
         _viewModel = new MainViewModel(paths, readOnlyProbe: App.IsProbe);
         _viewModel.CheckForUpdatesHandlerAsync = () => CheckForAppUpdateAsync(automatic: false);
         DataContext = _viewModel;
+        Infrastructure.ThemeManager.ApplyTheme(_viewModel.Settings.ThemeMode, this);
 
         if (App.IsProbe)
         {

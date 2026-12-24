@@ -8,11 +8,31 @@
                 <TextBlock Text="⚙ アプリ設定・Antigravity CLI (agy)・認証情報管理" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" />
             </DockPanel>
 
+            <!-- 0. Appearance / Theme Mode (System / Light / Dark) -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="🎨 外観テーマ（ダークモード対応）" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock Text="アプリの配色テーマを選択できます。「システム」を選ぶと Windows のライト／ダーク設定に自動で連動します。"
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Content="システム（Windows設定に連動）"
+                                     IsChecked="{Binding SelectedThemeMode, Converter={StaticResource EnumEquals}, ConverterParameter=System}"
+                                     Margin="0,0,22,0" FontWeight="SemiBold" />
+                        <RadioButton Content="☀ ライト"
+                                     IsChecked="{Binding SelectedThemeMode, Converter={StaticResource EnumEquals}, ConverterParameter=Light}"
+                                     Margin="0,0,22,0" FontWeight="SemiBold" />
+                        <RadioButton Content="🌙 ダーク"
+                                     IsChecked="{Binding SelectedThemeMode, Converter={StaticResource EnumEquals}, ConverterParameter=Dark}"
+                                     FontWeight="SemiBold" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Strict Subscription Protection Banner -->
-            <Border Background="{StaticResource AccentSoftBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,14">
+            <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,14">
                 <TextBlock Text="🛡 サブスクリプション枠保護ポリシー: Antigravity CLI（Google AI Pro サブスクリプション枠）選択時に未ログイン・クォータ上限・エラーが発生した場合でも、無断で従量課金APIへ切り替えることはありません。従量課金APIは設定画面で明示的に選択した場合のみ使用されます。"
                            FontSize="12"
-                           Foreground="{StaticResource AccentBrush}"
+                           Foreground="{DynamicResource AccentBrush}"
                            FontWeight="SemiBold"
                            TextWrapping="Wrap" />
             </Border>
@@ -22,7 +42,7 @@
                 <StackPanel>
                     <TextBlock Text="1. 記事執筆・イラスト提案 AI（Antigravity CLI サブスクリプション枠優先）" Style="{StaticResource SectionTitleStyle}" />
                     <TextBlock Text="既定ではローカルの Antigravity CLI（agy）を非対話モード（stream-json）で呼び出し、Google AI Pro サブスクリプション枠を利用します。CLIの作業ディレクトリは専用の隔離領域（data/cli-workspace）に限定されます。"
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                         <RadioButton Content="Antigravity CLI / agy（Google AI Pro サブスクリプション枠・推奨）"
@@ -67,19 +87,19 @@
                     <TextBlock Text="追加CLIオプション（任意）" Style="{StaticResource FieldLabelStyle}" />
                     <TextBox Text="{Binding Settings.AntigravityCliExtraArgs, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
 
-                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <Border Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,6">
                                 <Button DockPanel.Dock="Left" Content="🔍 Antigravity CLI 接続・ログイン・クォータ診断" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding DiagnoseCliCommand}" />
                                 <TextBlock Text="※ agy --version / agy login --status / agy usage / agy models を確認します"
-                                           FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="10,0,0,0" />
                             </DockPanel>
                             <TextBox Text="{Binding CliDiagnosticMessage, Mode=OneWay}"
                                      IsReadOnly="True"
                                      TextWrapping="Wrap"
                                      AcceptsReturn="True"
                                      VerticalContentAlignment="Top"
-                                     Background="#FFFFFF"
+                                     Background="{DynamicResource InputBgBrush}"
                                      FontFamily="Consolas, Yu Gothic UI"
                                      FontSize="11.5"
                                      MaxHeight="135"
@@ -94,7 +114,7 @@
                 <StackPanel>
                     <TextBlock Text="2. Nano Banana イラスト生成設定（複数参考画像対応）" Style="{StaticResource SectionTitleStyle}" />
                     <TextBlock Text="既定では Antigravity CLI（agy）内蔵の Nano Banana 画像生成（image-generator / generate_image）を Google AI Pro サブスクリプション枠で実行します。選択した複数の参考画像（キャラクターシート等）を専用作業フォルダへ配置して渡します。"
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
                     <StackPanel Margin="0,0,0,12">
                         <RadioButton Content="Antigravity CLI 内蔵 Nano Banana（Google AI Pro サブスクリプション枠・推奨）"
@@ -144,11 +164,11 @@
                 <StackPanel>
                     <TextBlock Text="3. 外部AIサービス認証情報（従量課金APIを明示選択した場合のみ使用 / DPAPI暗号化）" Style="{StaticResource SectionTitleStyle}" />
                     <TextBlock Text="Antigravity CLI（サブスクリプション枠）のみを使用する場合、APIキーの登録は不要です。従量課金APIを明示的に選択して利用する場合のみ以下へ登録してください。キーは Windows DPAPI（CurrentUserスコープ）で暗号化され data/config/secrets.dat に保管されます。"
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
-                    <Border Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,10"
+                    <Border Background="{DynamicResource WarningBgBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,10"
                             Visibility="{Binding SecretLoadWarning, Converter={StaticResource NullToVis}}">
-                        <TextBlock Text="{Binding SecretLoadWarning}" FontSize="12" Foreground="#92400E" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding SecretLoadWarning}" FontSize="12" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
                     </Border>
 
                     <!-- Gemini API Key -->
@@ -161,7 +181,7 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
                             <TextBlock Text="Gemini API Key (任意)" FontWeight="SemiBold" FontSize="13" />
-                            <TextBlock Text="{Binding GeminiApiKeyStatusText}" FontSize="11" Foreground="{StaticResource AccentBrush}" />
+                            <TextBlock Text="{Binding GeminiApiKeyStatusText}" FontSize="11" Foreground="{DynamicResource AccentBrush}" />
                         </StackPanel>
                         <PasswordBox x:Name="GeminiKeyBox" Grid.Column="1" Margin="0,0,8,0" />
                         <Button Grid.Column="2" Content="暗号化保存" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" Click="SaveGeminiKey_Click" />
@@ -178,7 +198,7 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
                             <TextBlock Text="Nano Banana API Key (任意)" FontWeight="SemiBold" FontSize="13" />
-                            <TextBlock Text="{Binding NanoBananaApiKeyStatusText}" FontSize="11" Foreground="{StaticResource AccentBrush}" />
+                            <TextBlock Text="{Binding NanoBananaApiKeyStatusText}" FontSize="11" Foreground="{DynamicResource AccentBrush}" />
                         </StackPanel>
                         <PasswordBox x:Name="NanoBananaKeyBox" Grid.Column="1" Margin="0,0,8,0" />
                         <Button Grid.Column="2" Content="暗号化保存" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" Click="SaveNanoBananaKey_Click" />
@@ -192,7 +212,7 @@
                 <StackPanel>
                     <TextBlock Text="4. ポータブルデータ保存先 &amp; 専用CLI作業ディレクトリ" Style="{StaticResource SectionTitleStyle}" />
                     <TextBlock Text="設定・記事・イラスト・参考画像・連載設定・WebView2ログイン情報はすべてアプリ配置フォルダ配下の data/ に相対パスで保存されます。Antigravity CLI の実行は専用の data/cli-workspace/ 配下の一時ジョブフォルダに限定されます。"
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
                     <TextBlock Text="ポータブルデータディレクトリ (data/)" Style="{StaticResource FieldLabelStyle}" />
                     <DockPanel Margin="0,0,0,8">
@@ -210,15 +230,15 @@
                 <StackPanel>
                     <TextBlock Text="5. アプリの自動アップデート（署名検証・起動確認・自動復旧）" Style="{StaticResource SectionTitleStyle}" />
                     <TextBlock Text="GitHub Releases から最新版の署名済みマニフェスト（RSA-PSS/SHA-256）とZIPを検証したうえで更新します。新バージョンの起動確認に失敗した場合は自動的に旧バージョンへ復旧し、data/ 配下の記事・イラスト・設定・認証情報・WebView2データは保持されます。"
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
-                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+                    <Border Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="現在のバージョン: " FontWeight="SemiBold" FontSize="12.5" />
-                                <TextBlock Text="{Binding AppVersionDisplay}" FontWeight="Bold" FontSize="12.5" Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Text="{Binding AppVersionDisplay}" FontWeight="Bold" FontSize="12.5" Foreground="{DynamicResource AccentBrush}" />
                             </StackPanel>
-                            <TextBlock Text="{Binding UpdateProfileStatusText}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding UpdateProfileStatusText}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
 
@@ -235,7 +255,7 @@
                                 Margin="0,0,12,0" />
                         <TextBlock Text="{Binding UpdateStatusMessage}"
                                    FontSize="12"
-                                   Foreground="{StaticResource AccentBrush}"
+                                   Foreground="{DynamicResource AccentBrush}"
                                    VerticalAlignment="Center"
                                    TextWrapping="Wrap" />
                     </DockPanel>
@@ -247,7 +267,7 @@
                 <StackPanel>
                     <TextBlock Text="6. 自動投稿・タイマー投稿・重複チェック設定" Style="{StaticResource SectionTitleStyle}" />
                     <TextBlock Text="タイマー投稿の予定超過時の扱い、重複チェック方式（即時投稿・予約登録・再予約時のみ実行）、および自動投稿の既定値を設定します。なお、猶予時間 0 分でも通常稼働中の監視間隔で超過扱いにはなりません。"
-                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>

@@ -4,6 +4,7 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/LightColors.xaml" />
                 <ResourceDictionary Source="Themes/GardenTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>

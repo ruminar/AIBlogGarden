@@ -39,34 +39,34 @@
                     <TextBlock DockPanel.Dock="Top" Text="イラスト枠一覧" Style="{StaticResource SectionTitleStyle}" Margin="4,0,0,8" />
                     <ListBox ItemsSource="{Binding CurrentArticleIllustrations}"
                              SelectedItem="{Binding SelectedIllustration, Mode=TwoWay}"
+                             ItemContainerStyle="{StaticResource CardListBoxItemStyle}"
                              BorderThickness="0"
                              Background="Transparent"
-                             HorizontalContentAlignment="Stretch">
+                             HorizontalContentAlignment="Stretch"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8" Background="#FFFFFF">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="64" />
-                                            <ColumnDefinition Width="10" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Border Grid.Column="0" Width="64" Height="48" CornerRadius="6" Background="#F1F5F9" ClipToBounds="True">
-                                            <Grid>
-                                                <TextBlock Text="未生成" FontSize="10" Foreground="#94A3B8" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                <Image Source="{Binding SelectedImageAbsolutePath, Converter={StaticResource FilePathToImage}, ConverterParameter=160}"
-                                                       Stretch="UniformToFill" />
-                                            </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="64" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Width="64" Height="48" CornerRadius="6" Background="{DynamicResource MediaPlaceholderBrush}" ClipToBounds="True">
+                                        <Grid>
+                                            <TextBlock Text="未生成" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Image Source="{Binding SelectedImageAbsolutePath, Converter={StaticResource FilePathToImage}, ConverterParameter=160}"
+                                                   Stretch="UniformToFill" />
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding PlacementDescription}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,4" />
+                                        <Border Background="{Binding Status, Converter={StaticResource IllStatusToBrush}}" CornerRadius="99" Padding="7,2" HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding StatusDisplayName}" Foreground="#FFFFFF" FontSize="10.5" FontWeight="SemiBold" />
                                         </Border>
-                                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding PlacementDescription}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,4" />
-                                            <Border Background="{Binding Status, Converter={StaticResource IllStatusToBrush}}" CornerRadius="99" Padding="7,2" HorizontalAlignment="Left">
-                                                <TextBlock Text="{Binding StatusDisplayName}" Foreground="#FFFFFF" FontSize="10.5" FontWeight="SemiBold" />
-                                            </Border>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
+                                    </StackPanel>
+                                </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -80,7 +80,7 @@
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                 Visibility="{Binding HasSelectedIllustration, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
                         <TextBlock Text="🎨 イラスト枠がまだありません" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,6" />
-                        <TextBlock Text="「✨ AIでイラスト案を提案」または「＋ 手動枠を追加」から始めましょう。" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                        <TextBlock Text="「✨ AIでイラスト案を提案」または「＋ 手動枠を追加」から始めましょう。" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" />
                     </StackPanel>
 
                     <!-- Detail Content -->
@@ -162,7 +162,7 @@
                                     <TextBlock Text="作画に渡す参考画像・キャラクターシート（複数選択可）" Style="{StaticResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0" />
                                 </DockPanel>
 
-                                <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="8" Background="#F8FAFC" Margin="0,0,0,14" MaxHeight="165">
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="8" Background="{DynamicResource SubtleSurfaceBrush}" Margin="0,0,0,14" MaxHeight="165">
                                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                                         <ItemsControl ItemsSource="{Binding DataContext.SelectedSlotReferenceOptions, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                             <ItemsControl.ItemsPanel>
@@ -172,14 +172,14 @@
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6" Margin="0,0,8,8" Background="#FFFFFF" Width="175">
+                                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6" Margin="0,0,8,8" Background="{DynamicResource CardBgBrush}" Width="175">
                                                         <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}">
                                                             <StackPanel Orientation="Horizontal">
                                                                 <Image Source="{Binding AbsoluteImagePath, Converter={StaticResource FilePathToImage}, ConverterParameter=80}"
                                                                        Width="34" Height="34" Stretch="UniformToFill" Margin="2,0,6,0" />
                                                                 <StackPanel VerticalAlignment="Center" Width="105">
                                                                     <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                                    <TextBlock Text="{Binding CategoryDisplayName}" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                                                                    <TextBlock Text="{Binding CategoryDisplayName}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                                 </StackPanel>
                                                             </StackPanel>
                                                         </CheckBox>
@@ -191,9 +191,9 @@
                                 </Border>
 
                                 <!-- Approval & Generation Gate -->
-                                <Border Background="{StaticResource AccentSoftBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
+                                <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
                                     <StackPanel>
-                                        <TextBlock Text="ステップ: 作画指示を確認・修正 → 承認 → Nano Bananaで生成" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,8" />
+                                        <TextBlock Text="ステップ: 作画指示を確認・修正 → 承認 → Nano Bananaで生成" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,8" />
                                         <WrapPanel>
                                             <Button Content="{Binding ApproveButtonLabel}"
                                                     Style="{StaticResource SecondaryButtonStyle}"
@@ -213,18 +213,18 @@
                                 </Border>
 
                                 <!-- Error display -->
-                                <Border Background="{StaticResource DangerSoftBrush}" BorderBrush="{StaticResource DangerBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,10,0,0"
+                                <Border Background="{DynamicResource DangerSoftBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,10,0,0"
                                         Visibility="{Binding LastError, Converter={StaticResource NullToVis}}">
-                                    <TextBlock Text="{Binding LastError}" Foreground="{StaticResource DangerBrush}" FontSize="12" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding LastError}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap" />
                                 </Border>
                             </StackPanel>
 
                             <!-- Right: Image Preview & Version History -->
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="生成イラストプレビュー" Style="{StaticResource SectionTitleStyle}" />
-                                <Border Background="#F1F5F9" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Height="240" ClipToBounds="True" Margin="0,0,0,10">
+                                <Border Background="{DynamicResource MediaPlaceholderBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="10" Height="240" ClipToBounds="True" Margin="0,0,0,10">
                                     <Grid>
-                                        <TextBlock Text="まだイラストが生成されていません" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        <TextBlock Text="まだイラストが生成されていません" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Visibility="{Binding HasImage, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
                                         <Image Source="{Binding SelectedImageAbsolutePath, Converter={StaticResource FilePathToImage}}" Stretch="Uniform" />
                                     </Grid>
@@ -256,7 +256,7 @@
                                                            Width="54" Height="38" Stretch="UniformToFill" Margin="0,0,8,0" />
                                                     <StackPanel VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="12" />
-                                                        <TextBlock Text="{Binding TimestampText}" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                                        <TextBlock Text="{Binding TimestampText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                     </StackPanel>
                                                 </DockPanel>
                                             </Button>
@@ -266,7 +266,7 @@
 
                                 <TextBlock Text="{Binding MarkerToken, StringFormat='本文挿入マーカー: {0}'}"
                                            FontSize="11"
-                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
                                            Margin="0,8,0,0" />
                             </StackPanel>
                         </infra:SplitPanelGrid>

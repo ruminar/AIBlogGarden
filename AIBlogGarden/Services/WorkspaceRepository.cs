@@ -261,7 +261,7 @@ public sealed class WorkspaceRepository
         return result.OrderByDescending(a => a.UpdatedAt).ToList();
     }
 
-    public void SaveArticle(BlogArticle article, SeriesProject? series = null, bool exportStandaloneFiles = true)
+    public void SaveArticle(BlogArticle article, SeriesProject? series = null, bool exportStandaloneFiles = true, bool isDarkPreview = false)
     {
         _paths.EnsureDirectories();
         if (string.IsNullOrWhiteSpace(article.FolderName))
@@ -282,11 +282,11 @@ public sealed class WorkspaceRepository
 
         if (exportStandaloneFiles)
         {
-            ExportArticleStandaloneFiles(article, series);
+            ExportArticleStandaloneFiles(article, series, isDarkPreview);
         }
     }
 
-    public void ExportArticleStandaloneFiles(BlogArticle article, SeriesProject? series = null)
+    public void ExportArticleStandaloneFiles(BlogArticle article, SeriesProject? series = null, bool isDarkPreview = false)
     {
         var articleDir = _paths.GetArticleDirectory(article.FolderName);
         Directory.CreateDirectory(articleDir);
@@ -294,7 +294,7 @@ public sealed class WorkspaceRepository
         var standaloneMd = _markdownService.BuildStandaloneMarkdown(article, series);
         File.WriteAllText(Path.Combine(articleDir, "article.md"), standaloneMd);
 
-        var standaloneHtml = _markdownService.BuildPreviewHtml(article, series, embedImagesAsDataUri: false);
+        var standaloneHtml = _markdownService.BuildPreviewHtml(article, series, embedImagesAsDataUri: false, isDarkTheme: isDarkPreview);
         File.WriteAllText(Path.Combine(articleDir, "preview.html"), standaloneHtml);
     }
 

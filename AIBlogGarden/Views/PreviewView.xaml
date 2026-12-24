@@ -30,7 +30,7 @@
                            VerticalAlignment="Center"
                            TextWrapping="Wrap"
                            Margin="24"
-                           Foreground="{StaticResource TextSecondaryBrush}" />
+                           Foreground="{DynamicResource TextSecondaryBrush}" />
             </Grid>
         </Border>
     </Grid>

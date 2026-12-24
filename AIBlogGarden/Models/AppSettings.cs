@@ -15,6 +15,14 @@ public enum ImageAiProviderKind
     OfflinePlaceholder
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AppThemeMode
+{
+    System,
+    Light,
+    Dark
+}
+
 public sealed class PanelWidths
 {
     public double? ArticleList { get; set; }
@@ -104,6 +112,9 @@ public sealed class AppSettings
     public bool AutoExportMarkdownOnSave { get; set; } = true;
 
     public bool CheckUpdatesOnStartup { get; set; } = true;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public AppThemeMode ThemeMode { get; set; } = AppThemeMode.System;
 
     // Auto-publish, timer schedule, and duplicate warning settings
     [JsonConverter(typeof(JsonStringEnumConverter))]

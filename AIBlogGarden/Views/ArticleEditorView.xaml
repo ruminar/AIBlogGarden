@@ -39,10 +39,10 @@
                             </StackPanel>
                         </Grid>
 
-                        <Border Background="{StaticResource AccentSoftBrush}" CornerRadius="6" Padding="9,7">
+                        <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="6" Padding="9,7">
                             <TextBlock Text="{Binding SeriesInheritanceBannerText}"
                                        FontSize="11.5"
-                                       Foreground="{StaticResource AccentBrush}"
+                                       Foreground="{DynamicResource AccentBrush}"
                                        TextWrapping="Wrap" />
                         </Border>
                     </StackPanel>
@@ -97,7 +97,7 @@
                         <TextBlock Text="🔄 原稿のAI修正・リライト" Style="{StaticResource SectionTitleStyle}" />
                         <TextBlock Text="本文の一部を選択していればその箇所だけ、未選択なら記事全体を修正します。"
                                    FontSize="11.5"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"
                                    Margin="0,0,0,8" />
                         <TextBox Text="{Binding RevisionInstruction, UpdateSourceTrigger=PropertyChanged}"
@@ -189,7 +189,7 @@
                 </Grid>
 
                 <!-- Markdown Formatting Toolbar -->
-                <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6,4" Margin="0,0,0,8">
+                <Border Grid.Row="2" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6,4" Margin="0,0,0,8">
                     <WrapPanel Orientation="Horizontal">
                         <Button Content="H2 見出し" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" Margin="0,0,4,0" Click="InsertH2_Click" />
                         <Button Content="H3 小見出し" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" Margin="0,0,4,0" Click="InsertH3_Click" />
@@ -216,11 +216,11 @@
 
                 <!-- Footer bar -->
                 <DockPanel Grid.Row="4" Margin="0,8,0,0">
-                    <TextBlock DockPanel.Dock="Left" Text="{Binding ArticleCharCountText}" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" FontSize="12" />
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding ArticleCharCountText}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" FontSize="12" />
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                         <TextBlock Text="※ 本文中の {{ILLUSTRATION:id}} が完成プレビュー・note反映時にイラストへ展開されます"
                                    FontSize="11.5"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
                                    VerticalAlignment="Center"
                                    Margin="0,0,12,0" />
                         <Button Content="🎨 イラスト管理へ →"

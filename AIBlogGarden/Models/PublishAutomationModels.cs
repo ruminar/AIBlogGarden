@@ -436,3 +436,16 @@ public sealed class NotePreSubmitValidationResult
     public bool IsValid => Errors.Count == 0;
     public List<string> Errors { get; set; } = [];
 }
+
+public enum NoteViewTargetKind
+{
+    NewEditor,
+    DraftPage,
+    PublishedPage
+}
+
+public sealed record NoteViewNavigationTarget(
+    string Url,
+    bool IsNewEditorFallback,
+    string? ArticleId,
+    NoteViewTargetKind TargetKind);

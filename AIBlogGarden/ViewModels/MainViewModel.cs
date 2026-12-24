@@ -38,6 +38,7 @@ public sealed partial class MainViewModel : ObservableObject
     public event EventHandler<PreviewNavigationTarget>? PreviewTargetUpdated;
     public event EventHandler<string>? RequestInsertTextInBodyEditor;
     public event EventHandler<string>? RequestFindMarkerInNote;
+    public event EventHandler? RequestSyncNoteBrowserForArticle;
     public Func<string?>? GetSelectedBodyTextFunc { get; set; }
     public Action<string>? ReplaceSelectedBodyTextAction { get; set; }
     public Func<Task>? CheckForUpdatesHandlerAsync { get; set; }
@@ -71,6 +72,10 @@ public sealed partial class MainViewModel : ObservableObject
                 else if (value == AppSection.Schedule)
                 {
                     RefreshScheduleAndHistoryCollections();
+                }
+                else if (value == AppSection.NotePublish)
+                {
+                    RequestSyncNoteBrowserForArticle?.Invoke(this, EventArgs.Empty);
                 }
             }
         }
@@ -188,6 +193,10 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 LoadSelectedArticleIntoEditor();
                 OnPropertyChanged(nameof(HasSelectedArticle));
+                if (ActiveSection == AppSection.NotePublish)
+                {
+                    RequestSyncNoteBrowserForArticle?.Invoke(this, EventArgs.Empty);
+                }
             }
         }
     }
@@ -610,13 +619,22 @@ public sealed partial class MainViewModel : ObservableObject
 
         NavigateCommand = new RelayCommand(p =>
         {
-            if (p is AppSection sec)
+            AppSection? targetSection = p switch
             {
-                ActiveSection = sec;
-            }
-            else if (p is string s && Enum.TryParse<AppSection>(s, true, out var parsed))
+                AppSection sec => sec,
+                string s when Enum.TryParse<AppSection>(s, true, out var parsed) => parsed,
+                _ => null
+            };
+            if (targetSection is null) return;
+
+            var sameSection = ActiveSection == targetSection.Value;
+            ActiveSection = targetSection.Value;
+
+            // Even if NotePublish is already active (e.g., user closed note editor via X to /notes),
+            // clicking the "4. note投稿支援" tab again explicitly re-syncs to the article's target URL (/new or draft/published).
+            if (sameSection && targetSection.Value == AppSection.NotePublish)
             {
-                ActiveSection = parsed;
+                RequestSyncNoteBrowserForArticle?.Invoke(this, EventArgs.Empty);
             }
         });
 
@@ -1496,7 +1514,7 @@ public sealed partial class MainViewModel : ObservableObject
         var series = SeriesList.FirstOrDefault(s => s.Id == SelectedArticle.SeriesId);
         // Always write fresh relative-path preview.html inside the article directory so WebView2
         // renders arbitrarily large/numerous images without hitting NavigateToString's 2MB limit.
-        Repository.SaveArticle(SelectedArticle, series, exportStandaloneFiles: true);
+        Repository.SaveArticle(SelectedArticle, series, exportStandaloneFiles: true, isDarkPreview: ThemeManager.IsDarkActive);
         var articleDir = Paths.GetArticleDirectory(SelectedArticle.FolderName);
         var previewFile = Path.Combine(articleDir, "preview.html");
         CurrentPreviewTarget = new PreviewNavigationTarget(articleDir, previewFile, DateTime.UtcNow.Ticks);

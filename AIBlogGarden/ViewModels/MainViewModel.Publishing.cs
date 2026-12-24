@@ -80,6 +80,167 @@ public sealed partial class MainViewModel
 
     public bool HasAutoPublishDraftTagNotice => !string.IsNullOrWhiteSpace(AutoPublishDraftTagNotice);
 
+    public AppThemeMode SelectedThemeMode
+    {
+        get => Settings.ThemeMode;
+        set
+        {
+            if (Settings.ThemeMode != value)
+            {
+                Settings.ThemeMode = value;
+                OnPropertyChanged();
+                ThemeManager.ApplyTheme(value);
+                if (!IsReadOnlyProbe)
+                {
+                    Repository.SaveSettings(Settings);
+                }
+                if (ActiveSection == AppSection.Preview && SelectedArticle is not null)
+                {
+                    RefreshPreview();
+                }
+                StatusMessage = value switch
+                {
+                    AppThemeMode.Dark => "外観テーマを「ダーク」に切り替えました。",
+                    AppThemeMode.Light => "外観テーマを「ライト」に切り替えました。",
+                    _ => "外観テーマを「システム（Windows設定に連動）」に切り替えました。"
+                };
+            }
+        }
+    }
+
+    public NoteViewNavigationTarget ResolveCurrentArticleNoteTarget() =>
+        ResolveNoteViewTarget(SelectedArticle, SchedulerService.GetAllJobs(), AllPublishedRecords, Settings);
+
+    /// <summary>
+    /// Resolves the exact URL that "4. note投稿支援" should display for an article:
+    /// 1. Published article page if published
+    /// 2. Saved draft edit page if draft-saved / reflected
+    /// 3. Explicit new-article URL (/new) if unpublished
+    /// </summary>
+    public static NoteViewNavigationTarget ResolveNoteViewTarget(
+        BlogArticle? article,
+        IReadOnlyList<ScheduledPublishJob> jobs,
+        IReadOnlyList<PublishedArticleRecord> publishedRecords,
+        AppSettings settings)
+    {
+        var newUrl = string.IsNullOrWhiteSpace(settings.NoteNewArticleUrl)
+            ? "https://note.com/notes/new"
+            : settings.NoteNewArticleUrl.Trim();
+
+        if (article is null)
+        {
+            return new NoteViewNavigationTarget(newUrl, IsNewEditorFallback: true, ArticleId: null, TargetKind: NoteViewTargetKind.NewEditor);
+        }
+
+        // 1. Published URL (explicitly published article or recorded in published ledger)
+        if (IsValidHttpUrl(article.PublishedNoteUrl) &&
+            (article.Status == ArticleStatus.PublishedToNote || IsPublishedNoteArticleUrl(article.PublishedNoteUrl!)))
+        {
+            return new NoteViewNavigationTarget(article.PublishedNoteUrl!.Trim(), IsNewEditorFallback: false, ArticleId: article.Id, TargetKind: NoteViewTargetKind.PublishedPage);
+        }
+
+        var ledgerRec = publishedRecords.FirstOrDefault(r =>
+            string.Equals(r.SourceArticleId, article.Id, StringComparison.OrdinalIgnoreCase) &&
+            IsValidHttpUrl(r.ArticleUrl));
+        if (ledgerRec is not null)
+        {
+            return new NoteViewNavigationTarget(ledgerRec.ArticleUrl.Trim(), IsNewEditorFallback: false, ArticleId: article.Id, TargetKind: NoteViewTargetKind.PublishedPage);
+        }
+
+        var jobPublishedUrl = jobs
+            .Where(j => string.Equals(j.ArticleId, article.Id, StringComparison.OrdinalIgnoreCase) && IsValidHttpUrl(j.PublishedNoteUrl))
+            .OrderByDescending(j => j.CompletedAt ?? j.UpdatedAt)
+            .Select(j => j.PublishedNoteUrl!.Trim())
+            .FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(jobPublishedUrl))
+        {
+            return new NoteViewNavigationTarget(jobPublishedUrl, IsNewEditorFallback: false, ArticleId: article.Id, TargetKind: NoteViewTargetKind.PublishedPage);
+        }
+
+        // 2. Draft edit URL (draft saved or reflected to editor, or recorded on schedule job)
+        if (IsValidHttpUrl(article.PublishedNoteUrl) &&
+            (IsNoteDraftEditUrl(article.PublishedNoteUrl!) || article.Status is ArticleStatus.DraftSavedToNote or ArticleStatus.ReflectedToBlog))
+        {
+            return new NoteViewNavigationTarget(article.PublishedNoteUrl!.Trim(), IsNewEditorFallback: false, ArticleId: article.Id, TargetKind: NoteViewTargetKind.DraftPage);
+        }
+
+        var jobDraftUrl = jobs
+            .Where(j => string.Equals(j.ArticleId, article.Id, StringComparison.OrdinalIgnoreCase) && IsValidHttpUrl(j.NoteDraftUrl))
+            .OrderByDescending(j => j.UpdatedAt)
+            .Select(j => j.NoteDraftUrl!.Trim())
+            .FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(jobDraftUrl))
+        {
+            return new NoteViewNavigationTarget(jobDraftUrl, IsNewEditorFallback: false, ArticleId: article.Id, TargetKind: NoteViewTargetKind.DraftPage);
+        }
+
+        // 3. Unpublished -> explicitly navigate to /new
+        return new NoteViewNavigationTarget(newUrl, IsNewEditorFallback: true, ArticleId: article.Id, TargetKind: NoteViewTargetKind.NewEditor);
+    }
+
+    /// <summary>
+    /// Decides whether the embedded NotePublishView WebView2 should navigate to the resolved target.
+    /// Ensures:
+    /// - Published / draft-saved articles always navigate to their exact page when browser shows something else.
+    /// - Unpublished articles explicitly return to /new whenever the browser is NOT currently on a note editor
+    ///   (e.g., after clicking X/Close on note's editor and landing on /notes) OR when switching articles.
+    /// </summary>
+    public static bool ShouldNavigateNoteBrowser(
+        NoteViewNavigationTarget target,
+        string? currentBrowserUrl,
+        string? lastSyncedArticleId)
+    {
+        if (string.IsNullOrWhiteSpace(target.Url))
+        {
+            return false;
+        }
+
+        var normalizedCurrent = NormalizeUrlForComparison(currentBrowserUrl);
+        var normalizedTarget = NormalizeUrlForComparison(target.Url);
+
+        if (!target.IsNewEditorFallback)
+        {
+            return !string.Equals(normalizedCurrent, normalizedTarget, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Target is /new (unpublished article):
+        if (string.IsNullOrWhiteSpace(normalizedCurrent))
+        {
+            return true;
+        }
+
+        // Switched from another article -> open a fresh /new editor
+        if (!string.Equals(lastSyncedArticleId, target.ArticleId, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Same unpublished article: if user closed editor with X (now on note.com/notes or another non-editor page),
+        // explicitly navigate back to /new so they don't need to restart the app!
+        return !IsNoteEditorPageUrl(normalizedCurrent);
+    }
+
+    private static bool IsValidHttpUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url) &&
+        Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    private static bool IsPublishedNoteArticleUrl(string url) =>
+        url.Contains("/n/n", StringComparison.OrdinalIgnoreCase) &&
+        !url.Contains("/edit", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsNoteDraftEditUrl(string url) =>
+        url.Contains("/notes/", StringComparison.OrdinalIgnoreCase) &&
+        url.Contains("/edit", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsNoteEditorPageUrl(string url) =>
+        IsNoteDraftEditUrl(url) ||
+        url.EndsWith("/notes/new", StringComparison.OrdinalIgnoreCase) ||
+        url.EndsWith("editor.note.com/new", StringComparison.OrdinalIgnoreCase);
+
+    private static string NormalizeUrlForComparison(string? url) =>
+        (url ?? string.Empty).Trim().TrimEnd('/');
+
     // Alert banner (Missed / InvalidatedByEdit / OnHoldAccountMismatch / UncertainResult / Multi-instance)
     private string _schedulerAlertBannerText = string.Empty;
     public string SchedulerAlertBannerText
@@ -321,6 +482,7 @@ public sealed partial class MainViewModel
             RefreshScheduleAndHistoryCollections();
             StatusMessage = msg;
         });
+        ThemeManager.ThemeChanged += OnThemeChanged;
 
         RunImmediateAutoPublishCommand = new AsyncRelayCommand(RunImmediateAutoPublishAsync, () => !IsBusy && SelectedArticle is not null, HandleError);
         ScheduleCurrentArticleCommand = new AsyncRelayCommand(ScheduleCurrentArticleAsync, () => !IsBusy && SelectedArticle is not null, HandleError);
@@ -386,6 +548,7 @@ public sealed partial class MainViewModel
 
     public void DisposePublishingAutomation()
     {
+        ThemeManager.ThemeChanged -= OnThemeChanged;
         SchedulerService?.Dispose();
         PublishCoordinator?.Dispose();
         if (NoteBrowserAutomation is IDisposable disposableBrowser)
@@ -393,6 +556,17 @@ public sealed partial class MainViewModel
             disposableBrowser.Dispose();
         }
         InstanceLock?.Dispose();
+    }
+
+    private void OnThemeChanged(object? sender, bool isDark)
+    {
+        RunOnUi(() =>
+        {
+            if (ActiveSection == AppSection.Preview && SelectedArticle is not null)
+            {
+                RefreshPreview();
+            }
+        });
     }
 
     private void NotifySchedulerOfCurrentArticleEdit(BlogArticle article)
@@ -639,6 +813,10 @@ public sealed partial class MainViewModel
             }
 
             StatusMessage = pubResult.Summary;
+            if (ActiveSection == AppSection.NotePublish && SelectedArticle?.Id == article.Id)
+            {
+                RequestSyncNoteBrowserForArticle?.Invoke(this, EventArgs.Empty);
+            }
             MessageBox.Show(pubResult.Summary, "自動投稿完了", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         else

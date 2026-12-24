@@ -10,6 +10,7 @@ public partial class NotePublishView : UserControl
 {
     private bool _initialized;
     private bool _initializing;
+    private string? _lastSyncedArticleId;
 
     public NotePublishView()
     {
@@ -23,11 +24,13 @@ public partial class NotePublishView : UserControl
         if (e.OldValue is MainViewModel oldVm)
         {
             oldVm.RequestFindMarkerInNote -= OnRequestFindMarkerInNote;
+            oldVm.RequestSyncNoteBrowserForArticle -= OnRequestSyncNoteBrowserForArticle;
         }
 
         if (e.NewValue is MainViewModel newVm)
         {
             newVm.RequestFindMarkerInNote += OnRequestFindMarkerInNote;
+            newVm.RequestSyncNoteBrowserForArticle += OnRequestSyncNoteBrowserForArticle;
         }
     }
 
@@ -35,7 +38,15 @@ public partial class NotePublishView : UserControl
     {
         if (IsVisible && DataContext is MainViewModel vm)
         {
-            _ = EnsureBrowserInitializedAsync(vm);
+            _ = EnsureBrowserInitializedAndSyncAsync(vm);
+        }
+    }
+
+    private void OnRequestSyncNoteBrowserForArticle(object? sender, EventArgs e)
+    {
+        if (IsVisible && DataContext is MainViewModel vm)
+        {
+            _ = EnsureBrowserInitializedAndSyncAsync(vm);
         }
     }
 
@@ -91,7 +102,7 @@ public partial class NotePublishView : UserControl
 
             _initialized = true;
             BrowserErrorText.Visibility = Visibility.Collapsed;
-            NavigateTo(vm.Settings.NoteNewArticleUrl);
+            SyncBrowserToCurrentArticle(vm);
         }
         catch (Exception ex)
         {
@@ -101,6 +112,38 @@ public partial class NotePublishView : UserControl
         finally
         {
             _initializing = false;
+        }
+    }
+
+    private async Task EnsureBrowserInitializedAndSyncAsync(MainViewModel vm)
+    {
+        if (!_initialized)
+        {
+            await EnsureBrowserInitializedAsync(vm);
+            return;
+        }
+
+        SyncBrowserToCurrentArticle(vm);
+    }
+
+    private void SyncBrowserToCurrentArticle(MainViewModel vm)
+    {
+        if (!_initialized || NoteWebView.CoreWebView2 is null)
+        {
+            return;
+        }
+
+        var target = vm.ResolveCurrentArticleNoteTarget();
+        var currentUrl = NoteWebView.Source?.ToString();
+
+        if (MainViewModel.ShouldNavigateNoteBrowser(target, currentUrl, _lastSyncedArticleId))
+        {
+            _lastSyncedArticleId = target.ArticleId;
+            NavigateTo(target.Url);
+        }
+        else
+        {
+            _lastSyncedArticleId = target.ArticleId;
         }
     }
 

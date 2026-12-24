@@ -66,7 +66,7 @@
                                VerticalAlignment="Center"
                                TextWrapping="Wrap"
                                Margin="24"
-                               Foreground="{StaticResource TextSecondaryBrush}" />
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
                 </Grid>
             </Border>
 
@@ -75,9 +75,9 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <!-- Automated Publishing & Timer Schedule Panel -->
-                        <Border Background="#F0FDF4" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+                        <Border Background="{DynamicResource AutoPublishPanelBgBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
                             <StackPanel>
-                                <TextBlock Text="🤖 自動投稿・タイマー予約" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,6" />
+                                <TextBlock Text="🤖 自動投稿・タイマー予約" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
 
                                 <TextBlock Text="投稿モード" Style="{StaticResource FieldLabelStyle}" />
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
@@ -117,9 +117,9 @@
                                 </WrapPanel>
 
                                 <!-- Draft tag unapplied notice -->
-                                <Border Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,8"
+                                <Border Background="{DynamicResource WarningBgBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,8"
                                         Visibility="{Binding HasAutoPublishDraftTagNotice, Converter={StaticResource BoolToVis}}">
-                                    <TextBlock Text="{Binding AutoPublishDraftTagNotice}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding AutoPublishDraftTagNotice}" FontSize="11" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
                                 </Border>
 
                                 <TextBlock Text="⏰ タイマー投稿予約（登録時に重複チェック＆タグ確定）" Style="{StaticResource FieldLabelStyle}" />
@@ -139,11 +139,11 @@
                             </StackPanel>
                         </Border>
 
-                        <Border Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+                        <Border Background="{DynamicResource WarningBgBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
                             <TextBlock Text="⚠ 半自動投稿（従来機能）: 公開操作は人間が行います&#x0a;本文反映時は {{ILLUSTRATION:id}} マーカーを残します。各イラストの「コピー」で該当マーカーをハイライト検索し、手動で画像へ差し替えた後、「投稿前確認」で残存がないか確認してください。"
                                        FontSize="11.5"
                                        TextWrapping="Wrap"
-                                       Foreground="#92400E" />
+                                       Foreground="{DynamicResource WarningTextBrush}" />
                         </Border>
 
                         <TextBlock Text="📋 手動貼り付けクイック補助" Style="{StaticResource SectionTitleStyle}" />
@@ -157,7 +157,7 @@
                         <ItemsControl ItemsSource="{Binding CurrentArticleIllustrations}" Margin="0,0,0,12">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6" Margin="0,0,0,6" Background="#F8FAFC"
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6" Margin="0,0,0,6" Background="{DynamicResource SubtleSurfaceBrush}"
                                             ToolTip="{Binding PlacementDescription}">
                                         <DockPanel>
                                             <Button DockPanel.Dock="Right" Content="コピー" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="11"
@@ -174,11 +174,11 @@
                                                     <TextBlock Text="アイキャッチ ・ "
                                                                FontSize="10"
                                                                FontWeight="Bold"
-                                                               Foreground="{StaticResource AccentBrush}"
+                                                               Foreground="{DynamicResource AccentBrush}"
                                                                Visibility="{Binding IsEyecatch, Converter={StaticResource BoolToVis}}" />
                                                     <TextBlock Text="{Binding MarkerToken}"
                                                                FontSize="9.5"
-                                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}"
                                                                Visibility="{Binding IsEyecatch, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
                                                 </StackPanel>
                                             </StackPanel>
@@ -195,18 +195,18 @@
                                  AcceptsReturn="True"
                                  VerticalContentAlignment="Top"
                                  VerticalScrollBarVisibility="Auto"
-                                 Background="#FFFFFF"
+                                 Background="{DynamicResource InputBgBrush}"
                                  MinHeight="68"
                                  MaxHeight="140"
                                  Margin="0,0,0,12"
                                  ToolTip="イラストのコピーボタンを押すと、対応するキャプションが表示されます（選択してコピー可能・クリップボードは変更されません）" />
 
                         <TextBlock Text="📝 反映・確認ログ" Style="{StaticResource FieldLabelStyle}" />
-                        <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Background="#F8FAFC" Padding="8" MinHeight="120">
+                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource SubtleSurfaceBrush}" Padding="8" MinHeight="120">
                             <ItemsControl ItemsSource="{Binding NoteReflectionLogs}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" Foreground="{StaticResource TextPrimaryBrush}" />
+                                        <TextBlock Text="{Binding}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" Foreground="{DynamicResource TextPrimaryBrush}" />
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

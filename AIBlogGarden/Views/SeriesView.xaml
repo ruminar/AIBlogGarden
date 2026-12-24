@@ -20,17 +20,17 @@
                 </DockPanel>
                 <ListBox ItemsSource="{Binding SeriesList}"
                          SelectedItem="{Binding SelectedSeries, Mode=TwoWay}"
+                         ItemContainerStyle="{StaticResource CardListBoxItemStyle}"
                          BorderThickness="0"
                          Background="Transparent"
-                         HorizontalContentAlignment="Stretch">
+                         HorizontalContentAlignment="Stretch"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8" Background="#FFFFFF">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding DisplayTitle}" FontWeight="Bold" FontSize="13.5" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding Description}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
-                                </StackPanel>
-                            </Border>
+                            <StackPanel>
+                                <TextBlock Text="{Binding DisplayTitle}" FontWeight="Bold" FontSize="13.5" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Description}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                            </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -87,7 +87,7 @@
                         <ItemsControl ItemsSource="{Binding SelectedSeriesCharacters}" Margin="0,0,0,14">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8" Background="#F8FAFC">
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8" Background="{DynamicResource SubtleSurfaceBrush}">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="150" />
@@ -126,7 +126,7 @@
 
                         <!-- Default Reference Assets -->
                         <TextBlock Text="🖼 連載共通の参考画像・キャラクターシート（新話の作画時に自動紐付け）" Style="{StaticResource SectionTitleStyle}" />
-                        <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="8" Background="#F8FAFC" Margin="0,0,0,14">
+                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="8" Background="{DynamicResource SubtleSurfaceBrush}" Margin="0,0,0,14">
                             <ItemsControl ItemsSource="{Binding SelectedSeriesReferenceOptions}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -135,7 +135,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6" Margin="0,0,8,8" Background="#FFFFFF" Width="180">
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="6" Margin="0,0,8,8" Background="{DynamicResource CardBgBrush}" Width="180">
                                             <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}">
                                                 <StackPanel Orientation="Horizontal">
                                                     <Image Source="{Binding AbsoluteImagePath, Converter={StaticResource FilePathToImage}, ConverterParameter=80}"
@@ -154,13 +154,13 @@
                         <ItemsControl ItemsSource="{Binding SelectedSeriesEpisodes}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,6" Background="#FFFFFF">
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,6" Background="{DynamicResource SubtleSurfaceBrush}">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding EpisodeNumber, StringFormat='第{0}話 '}" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                                <TextBlock Text="{Binding EpisodeNumber, StringFormat='第{0}話 '}" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
                                                 <TextBlock Text="{Binding DisplayTitle}" FontWeight="Bold" />
                                             </StackPanel>
-                                            <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                            <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>

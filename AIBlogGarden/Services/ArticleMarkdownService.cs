@@ -963,7 +963,7 @@ public sealed partial class ArticleMarkdownService
     /// Renders a complete, self-contained HTML preview of the article with integrated illustrations.
     /// Uses data URIs when embedImagesAsDataUri=true (for WebView2 NavigateToString), or relative paths when exporting preview.html.
     /// </summary>
-    public string BuildPreviewHtml(BlogArticle article, SeriesProject? series, bool embedImagesAsDataUri)
+    public string BuildPreviewHtml(BlogArticle article, SeriesProject? series, bool embedImagesAsDataUri, bool isDarkTheme = false)
     {
         var slotMap = article.Illustrations.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
         var body = (article.BodyMarkdown ?? string.Empty).Replace("\r\n", "\n");
@@ -1024,6 +1024,24 @@ public sealed partial class ArticleMarkdownService
             : $"""<div class="tags">{string.Join("", article.Tags.Select(t => $"<span class=\"tag\">#{WebUtility.HtmlEncode(t.TrimStart('#'))}</span>"))}</div>""";
 
         var wordCount = CountReadableChars(body);
+        var darkOverrides = isDarkTheme
+            ? """
+  :root {
+    --bg: #1e293b;
+    --page-bg: #0f172a;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #34d399;
+    --accent-soft: #12382b;
+    --border: #334155;
+  }
+  h1.article-title, .article-body h2, .article-body h3 { color: #f8fafc !important; }
+  .tag { background: #0f172a !important; color: #cbd5e1 !important; border: 1px solid #334155 !important; }
+  .article-body blockquote { background: #162032 !important; color: #cbd5e1 !important; }
+  .article-body code { background: #0f172a !important; color: #f8fafc !important; }
+  .article-body pre code { background: transparent !important; }
+"""
+            : string.Empty;
 
         return $$"""
 <!DOCTYPE html>
@@ -1042,6 +1060,7 @@ public sealed partial class ArticleMarkdownService
     --accent-soft: #e9f5ef;
     --border: #e5e7eb;
   }
+{{darkOverrides}}
   * { box-sizing: border-box; }
   body {
     margin: 0;

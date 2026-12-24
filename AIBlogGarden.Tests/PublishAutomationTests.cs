@@ -518,6 +518,150 @@ public sealed class PublishAutomationTests : IDisposable
         Assert.Equal(ScheduledJobStatus.Missed, scheduler.GetJob(jobBeyond.JobId)!.Status);
     }
 
+    [Fact]
+    public void ThemeMode_ResolvesSystemLightDark_AndPersistsInSettingsJson()
+    {
+        Assert.True(AIBlogGarden.Infrastructure.ThemeManager.ResolveIsDark(AppThemeMode.Dark, () => false));
+        Assert.False(AIBlogGarden.Infrastructure.ThemeManager.ResolveIsDark(AppThemeMode.Light, () => true));
+        Assert.True(AIBlogGarden.Infrastructure.ThemeManager.ResolveIsDark(AppThemeMode.System, () => true));
+        Assert.False(AIBlogGarden.Infrastructure.ThemeManager.ResolveIsDark(AppThemeMode.System, () => false));
+
+        var (_, _, repo) = CreateWorkspace("theme_settings");
+        var settings = repo.LoadSettings();
+        Assert.Equal(AppThemeMode.System, settings.ThemeMode);
+
+        settings.ThemeMode = AppThemeMode.Dark;
+        repo.SaveSettings(settings);
+
+        var reloaded = repo.LoadSettings();
+        Assert.Equal(AppThemeMode.Dark, reloaded.ThemeMode);
+    }
+
+    [Fact]
+    public void ResolveNoteViewTarget_ReturnsPublishedDraftOrNewEditorUrl_ByArticleState()
+    {
+        var settings = new AppSettings { NoteNewArticleUrl = "https://editor.note.com/new" };
+
+        // 1. Published article -> published URL
+        var publishedArticle = new BlogArticle
+        {
+            Id = "art-pub",
+            Status = ArticleStatus.PublishedToNote,
+            PublishedNoteUrl = "https://note.com/alice/n/n1234567890ab"
+        };
+        var pubTarget = AIBlogGarden.ViewModels.MainViewModel.ResolveNoteViewTarget(publishedArticle, [], [], settings);
+        Assert.Equal(NoteViewTargetKind.PublishedPage, pubTarget.TargetKind);
+        Assert.Equal("https://note.com/alice/n/n1234567890ab", pubTarget.Url);
+        Assert.False(pubTarget.IsNewEditorFallback);
+
+        // 2. Published via ledger fallback even if article.PublishedNoteUrl was cleared
+        var ledgerArticle = new BlogArticle { Id = "art-ledger", Status = ArticleStatus.ReadyToPublish };
+        var ledger = new[]
+        {
+            new PublishedArticleRecord
+            {
+                SourceArticleId = "art-ledger",
+                Title = "台帳記録済み",
+                ArticleUrl = "https://note.com/alice/n/n9999999999zz"
+            }
+        };
+        var ledgerTarget = AIBlogGarden.ViewModels.MainViewModel.ResolveNoteViewTarget(ledgerArticle, [], ledger, settings);
+        Assert.Equal(NoteViewTargetKind.PublishedPage, ledgerTarget.TargetKind);
+        Assert.Equal("https://note.com/alice/n/n9999999999zz", ledgerTarget.Url);
+
+        // 3. Draft-saved article -> draft edit URL
+        var draftArticle = new BlogArticle
+        {
+            Id = "art-draft",
+            Status = ArticleStatus.DraftSavedToNote,
+            PublishedNoteUrl = "https://editor.note.com/notes/n7777777777aa/edit/"
+        };
+        var draftTarget = AIBlogGarden.ViewModels.MainViewModel.ResolveNoteViewTarget(draftArticle, [], [], settings);
+        Assert.Equal(NoteViewTargetKind.DraftPage, draftTarget.TargetKind);
+        Assert.Equal("https://editor.note.com/notes/n7777777777aa/edit/", draftTarget.Url);
+        Assert.False(draftTarget.IsNewEditorFallback);
+
+        // 4. Draft URL recorded on schedule job
+        var jobDraftArticle = new BlogArticle { Id = "art-job-draft", Status = ArticleStatus.ReadyToPublish };
+        var jobs = new[]
+        {
+            new ScheduledPublishJob
+            {
+                ArticleId = "art-job-draft",
+                NoteDraftUrl = "https://note.com/notes/n8888888888bb/edit"
+            }
+        };
+        var jobDraftTarget = AIBlogGarden.ViewModels.MainViewModel.ResolveNoteViewTarget(jobDraftArticle, jobs, [], settings);
+        Assert.Equal(NoteViewTargetKind.DraftPage, jobDraftTarget.TargetKind);
+        Assert.Equal("https://note.com/notes/n8888888888bb/edit", jobDraftTarget.Url);
+
+        // 5. Unpublished article -> explicit /new URL
+        var unpublished = new BlogArticle { Id = "art-new", Status = ArticleStatus.ReadyToPublish };
+        var newTarget = AIBlogGarden.ViewModels.MainViewModel.ResolveNoteViewTarget(unpublished, [], [], settings);
+        Assert.Equal(NoteViewTargetKind.NewEditor, newTarget.TargetKind);
+        Assert.Equal("https://editor.note.com/new", newTarget.Url);
+        Assert.True(newTarget.IsNewEditorFallback);
+    }
+
+    [Fact]
+    public void ShouldNavigateNoteBrowser_ExplicitlyReturnsToNewEditor_AfterEditorClosedWithX()
+    {
+        var newTarget = new NoteViewNavigationTarget(
+            "https://editor.note.com/new",
+            IsNewEditorFallback: true,
+            ArticleId: "art-1",
+            TargetKind: NoteViewTargetKind.NewEditor);
+
+        // Closed editor via top-left X -> landed on note.com/notes -> MUST explicitly return to /new
+        Assert.True(AIBlogGarden.ViewModels.MainViewModel.ShouldNavigateNoteBrowser(
+            newTarget,
+            currentBrowserUrl: "https://note.com/notes",
+            lastSyncedArticleId: "art-1"));
+
+        // Still actively editing the same unpublished article in editor -> do NOT wipe editor
+        Assert.False(AIBlogGarden.ViewModels.MainViewModel.ShouldNavigateNoteBrowser(
+            newTarget,
+            currentBrowserUrl: "https://editor.note.com/notes/n123456/edit/",
+            lastSyncedArticleId: "art-1"));
+
+        // Switched to a different unpublished article -> MUST navigate to fresh /new
+        Assert.True(AIBlogGarden.ViewModels.MainViewModel.ShouldNavigateNoteBrowser(
+            newTarget,
+            currentBrowserUrl: "https://editor.note.com/notes/n123456/edit/",
+            lastSyncedArticleId: "art-other"));
+
+        // Published / draft target -> navigate unless already on that exact page
+        var draftTarget = new NoteViewNavigationTarget(
+            "https://editor.note.com/notes/n999999/edit/",
+            IsNewEditorFallback: false,
+            ArticleId: "art-2",
+            TargetKind: NoteViewTargetKind.DraftPage);
+        Assert.True(AIBlogGarden.ViewModels.MainViewModel.ShouldNavigateNoteBrowser(
+            draftTarget,
+            currentBrowserUrl: "https://editor.note.com/new",
+            lastSyncedArticleId: "art-1"));
+        Assert.False(AIBlogGarden.ViewModels.MainViewModel.ShouldNavigateNoteBrowser(
+            draftTarget,
+            currentBrowserUrl: "https://editor.note.com/notes/n999999/edit",
+            lastSyncedArticleId: "art-2"));
+    }
+
+    [Fact]
+    public void BuildPreviewHtml_DarkTheme_AppliesDarkCssStyles()
+    {
+        var (paths, markdown, repo) = CreateWorkspace("dark_preview");
+        var article = CreateSampleArticleWithImages(paths, repo, "art-dark", includeEyecatch: false, caption: "キャプション");
+
+        var lightHtml = markdown.BuildPreviewHtml(article, null, embedImagesAsDataUri: false, isDarkTheme: false);
+        var darkHtml = markdown.BuildPreviewHtml(article, null, embedImagesAsDataUri: false, isDarkTheme: true);
+
+        Assert.Contains("--page-bg: #f6f8f7;", lightHtml);
+        Assert.DoesNotContain("--page-bg: #0f172a;", lightHtml);
+        Assert.Contains("--page-bg: #0f172a;", darkHtml);
+        Assert.Contains("--bg: #1e293b;", darkHtml);
+        Assert.Contains(".article-body h2, .article-body h3 { color: #f8fafc !important; }", darkHtml);
+    }
+
     private (PortablePathService Paths, ArticleMarkdownService Markdown, WorkspaceRepository Repo) CreateWorkspace(string name)
     {
         var dir = Path.Combine(_tempRoot, name);

@@ -9,7 +9,7 @@
         MinWidth="1040"
         MinHeight="680"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource CanvasBgBrush}">
+        Background="{DynamicResource CanvasBgBrush}">
     <Window.InputBindings>
         <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveArticleCommand}" />
         <KeyBinding Key="N" Modifiers="Control" Command="{Binding NewArticleCommand}" />
@@ -24,14 +24,14 @@
         </Grid.RowDefinitions>
 
         <!-- Top Navigation Header -->
-        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+        <Border Grid.Row="0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,10">
             <DockPanel>
                 <!-- Brand -->
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,22,0">
                     <TextBlock Text="🌿" FontSize="20" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="AIBlogGarden" FontSize="16" FontWeight="ExtraBold" Foreground="{StaticResource AccentBrush}" />
-                        <TextBlock Text="AI記事制作・イラスト生成・note投稿支援" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                        <TextBlock Text="AIBlogGarden" FontSize="16" FontWeight="ExtraBold" Foreground="{DynamicResource AccentBrush}" />
+                        <TextBlock Text="AI記事制作・イラスト生成・note投稿支援" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
                     </StackPanel>
                 </StackPanel>
 
@@ -45,13 +45,13 @@
                 <!-- Center Primary Workflow Steps -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
                     <Button Content="1. 📝 記事作成" Style="{StaticResource NavTabButtonStyle}" Tag="{Binding IsEditorActive}" Command="{Binding NavigateCommand}" CommandParameter="Editor" />
-                    <TextBlock Text="›" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
+                    <TextBlock Text="›" Foreground="{DynamicResource ChevronBrush}" VerticalAlignment="Center" Margin="2,0" />
                     <Button Content="2. 🎨 イラスト管理" Style="{StaticResource NavTabButtonStyle}" Tag="{Binding IsIllustrationsActive}" Command="{Binding NavigateCommand}" CommandParameter="Illustrations" />
-                    <TextBlock Text="›" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
+                    <TextBlock Text="›" Foreground="{DynamicResource ChevronBrush}" VerticalAlignment="Center" Margin="2,0" />
                     <Button Content="3. 👁 完成プレビュー" Style="{StaticResource NavTabButtonStyle}" Tag="{Binding IsPreviewActive}" Command="{Binding NavigateCommand}" CommandParameter="Preview" />
-                    <TextBlock Text="›" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
+                    <TextBlock Text="›" Foreground="{DynamicResource ChevronBrush}" VerticalAlignment="Center" Margin="2,0" />
                     <Button Content="4. 🚀 note投稿支援" Style="{StaticResource NavTabButtonStyle}" Tag="{Binding IsNotePublishActive}" Command="{Binding NavigateCommand}" CommandParameter="NotePublish" />
-                    <TextBlock Text="›" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
+                    <TextBlock Text="›" Foreground="{DynamicResource ChevronBrush}" VerticalAlignment="Center" Margin="2,0" />
                     <Button Content="5. ⏰ 予約・投稿管理" Style="{StaticResource NavTabButtonStyle}" Tag="{Binding IsScheduleActive}" Command="{Binding NavigateCommand}" CommandParameter="Schedule" />
                 </StackPanel>
             </DockPanel>
@@ -59,8 +59,8 @@
 
         <!-- Scheduler / Safety Alert Banner -->
         <Border Grid.Row="1"
-                Background="{StaticResource WarningBgBrush}"
-                BorderBrush="{StaticResource WarningBorderBrush}"
+                Background="{DynamicResource WarningBgBrush}"
+                BorderBrush="{DynamicResource WarningBorderBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="14,7"
                 Visibility="{Binding HasSchedulerAlertBanner, Converter={StaticResource BoolToVis}}">
@@ -75,7 +75,7 @@
                 <TextBlock Text="{Binding SchedulerAlertBannerText}"
                            FontSize="12"
                            FontWeight="SemiBold"
-                           Foreground="#92400E"
+                           Foreground="{DynamicResource WarningTextBrush}"
                            VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" />
             </DockPanel>
@@ -92,7 +92,7 @@
             <GridSplitter Style="{StaticResource PanelSplitterStyle}" />
 
             <!-- Left Article Explorer Sidebar -->
-            <Border Grid.Column="0" Background="{StaticResource SidebarBgBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0" Padding="10">
+            <Border Grid.Column="0" Background="{DynamicResource SidebarBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="10">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                         <Button Content="＋ 新しい記事を書く" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding NewArticleCommand}" Margin="0,0,0,8" />
@@ -110,20 +110,20 @@
 
                     <ListBox ItemsSource="{Binding FilteredArticles}"
                              SelectedItem="{Binding SelectedArticle, Mode=TwoWay}"
+                             ItemContainerStyle="{StaticResource CardListBoxItemStyle}"
                              BorderThickness="0"
                              Background="Transparent"
-                             HorizontalContentAlignment="Stretch">
+                             HorizontalContentAlignment="Stretch"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="9,8" Margin="0,0,0,6" Background="#FFFFFF">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
-                                        <DockPanel Margin="0,4,0,0">
-                                            <TextBlock DockPanel.Dock="Left" Text="{Binding StatusDisplayName}" FontSize="10.5" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" />
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding UpdatedAt, StringFormat='MM/dd HH:mm'}" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
-                                        </DockPanel>
-                                    </StackPanel>
-                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                    <DockPanel Margin="0,4,0,0">
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding StatusDisplayName}" FontSize="10.5" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding UpdatedAt, StringFormat='MM/dd HH:mm'}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </DockPanel>
+                                </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -144,22 +144,22 @@
         </infra:SplitPanelGrid>
 
         <!-- Bottom Status Bar -->
-        <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,6">
+        <Border Grid.Row="3" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,6">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Right" Text="ポータブルモード (data/ 配下に保存)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <TextBlock DockPanel.Dock="Right" Text="ポータブルモード (data/ 配下に保存)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </Border>
 
         <!-- Busy Progress Overlay -->
         <Border Grid.RowSpan="4"
-                Background="#880F172A"
+                Background="{DynamicResource OverlayBackdropBrush}"
                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
-            <Border Background="#FFFFFF" CornerRadius="12" Padding="26,22" HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="360">
+            <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="26,22" HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="360">
                 <StackPanel>
-                    <TextBlock Text="処理中..." FontSize="16" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,8" />
+                    <TextBlock Text="処理中..." FontSize="16" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,8" />
                     <TextBlock Text="{Binding BusyMessage}" FontSize="13" TextWrapping="Wrap" MaxWidth="420" Margin="0,0,0,14" />
-                    <ProgressBar IsIndeterminate="True" Height="6" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,14" />
+                    <ProgressBar IsIndeterminate="True" Height="6" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,14" />
                     <Button Content="キャンセル" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Right" Command="{Binding CancelBusyCommand}" />
                 </StackPanel>
             </Border>

@@ -21,7 +21,7 @@
                             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                                 <TextBlock Text="⏰ 投稿予約一覧" Style="{StaticResource SectionTitleStyle}" Margin="4,0,0,4" />
                                 <TextBlock Text="予定時刻になると1件ずつ自動投稿します（予約実行時はAI呼出なし・予約時確定内容を使用）。"
-                                           FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="4,0,4,6" />
+                                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="4,0,4,6" />
                             </StackPanel>
 
                             <!-- Active Per-Article Anti-Double-Submit Locks -->
@@ -30,14 +30,14 @@
                                 <ListBox ItemsSource="{Binding ActivePublishLocks}"
                                          SelectedItem="{Binding SelectedPublishLock, Mode=TwoWay}"
                                          MaxHeight="135"
-                                         BorderBrush="{StaticResource BorderBrush}"
+                                         BorderBrush="{DynamicResource BorderBrush}"
                                          BorderThickness="1"
-                                         Background="#FFFBEB">
+                                         Background="{DynamicResource WarningBgBrush}">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <StackPanel Margin="4,3">
                                                 <TextBlock Text="{Binding ArticleTitleSnapshot}" FontWeight="Bold" FontSize="11.5" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding Reason}" FontSize="10.5" Foreground="#92400E" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Reason}" FontSize="10.5" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
                                             </StackPanel>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
@@ -53,24 +53,24 @@
                             <!-- Scheduled Jobs List -->
                             <ListBox ItemsSource="{Binding ScheduleJobs}"
                                      SelectedItem="{Binding SelectedScheduleJob, Mode=TwoWay}"
+                                     ItemContainerStyle="{StaticResource CardListBoxItemStyle}"
                                      BorderThickness="0"
                                      Background="Transparent"
-                                     HorizontalContentAlignment="Stretch">
+                                     HorizontalContentAlignment="Stretch"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="9,8" Margin="0,0,0,6" Background="#FFFFFF">
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding ArticleTitleSnapshot}" FontWeight="Bold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
-                                                <DockPanel Margin="0,4,0,0">
-                                                    <TextBlock DockPanel.Dock="Left" Text="{Binding StatusDisplayName}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" />
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding ScheduledAt, StringFormat='yyyy/MM/dd HH:mm'}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
-                                                </DockPanel>
-                                                <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                                    <TextBlock Text="{Binding PublishModeDisplayName}" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,8,0" />
-                                                    <TextBlock Text="{Binding ResolvedTagsText}" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding ArticleTitleSnapshot}" FontWeight="Bold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                            <DockPanel Margin="0,4,0,0">
+                                                <TextBlock DockPanel.Dock="Left" Text="{Binding StatusDisplayName}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding ScheduledAt, StringFormat='yyyy/MM/dd HH:mm'}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </DockPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                                <TextBlock Text="{Binding PublishModeDisplayName}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding ResolvedTagsText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
-                                        </Border>
+                                        </StackPanel>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
@@ -83,7 +83,7 @@
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                         Visibility="{Binding HasSelectedScheduleJob, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
                                 <TextBlock Text="⏰ 予約投稿はまだ登録されていません" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,6" />
-                                <TextBlock Text="「4. note投稿支援」画面から記事ごとに予定日時を指定して予約できます。" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                                <TextBlock Text="「4. note投稿支援」画面から記事ごとに予定日時を指定して予約できます。" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" />
                             </StackPanel>
 
                             <ScrollViewer VerticalScrollBarVisibility="Auto"
@@ -97,7 +97,7 @@
                                         </StackPanel>
                                         <StackPanel>
                                             <TextBlock Text="{Binding SelectedScheduleJob.ArticleTitleSnapshot}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" />
-                                            <TextBlock FontSize="12" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" Margin="0,2,0,0">
+                                            <TextBlock FontSize="12" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Margin="0,2,0,0">
                                                 <Run Text="状態: " />
                                                 <Run Text="{Binding SelectedScheduleJob.StatusDisplayName, Mode=OneWay}" />
                                                 <Run Text="  /  対象アカウント: @" />
@@ -107,21 +107,21 @@
                                     </DockPanel>
 
                                     <!-- Error / Notice -->
-                                    <Border Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10"
+                                    <Border Background="{DynamicResource WarningBgBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10"
                                             Visibility="{Binding SelectedScheduleJob.ErrorMessage, Converter={StaticResource NullToVis}}">
-                                        <TextBlock Text="{Binding SelectedScheduleJob.ErrorMessage}" FontSize="12" Foreground="#92400E" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SelectedScheduleJob.ErrorMessage}" FontSize="12" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
                                     </Border>
 
-                                    <Border Background="{StaticResource WarningBgBrush}" BorderBrush="{StaticResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10"
+                                    <Border Background="{DynamicResource WarningBgBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,10"
                                             Visibility="{Binding SelectedScheduleJob.TagNoticeMessage, Converter={StaticResource NullToVis}}">
-                                        <TextBlock Text="{Binding SelectedScheduleJob.TagNoticeMessage}" FontSize="12" Foreground="#92400E" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SelectedScheduleJob.TagNoticeMessage}" FontSize="12" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
                                     </Border>
 
                                     <!-- UncertainResult Resolution Panel -->
-                                    <Border Background="#FEF2F2" BorderBrush="{StaticResource DangerBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12"
+                                    <Border Background="{DynamicResource DangerSoftBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12"
                                             Visibility="{Binding IsSelectedJobUncertain, Converter={StaticResource BoolToVis}}">
                                         <StackPanel>
-                                            <TextBlock Text="⛔ 投稿結果不明（二重投稿防止ロック中）" FontWeight="Bold" Foreground="{StaticResource DangerBrush}" Margin="0,0,0,4" />
+                                            <TextBlock Text="⛔ 投稿結果不明（二重投稿防止ロック中）" FontWeight="Bold" Foreground="{DynamicResource DangerBrush}" Margin="0,0,0,4" />
                                             <TextBlock Text="note.com の公開記事・下書き一覧を目視確認したうえで、以下のいずれかを選択してください。" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" />
                                             <TextBlock Text="確認済み記事URL（投稿済みとして確定する場合）" Style="{StaticResource FieldLabelStyle}" />
                                             <TextBox Text="{Binding UncertainConfirmUrlText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
@@ -134,7 +134,7 @@
                                     </Border>
 
                                     <!-- Edit / Re-schedule Form -->
-                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                                    <Border Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
                                         <StackPanel>
                                             <TextBlock Text="予約内容の変更・再予約（再予約時に重複チェックとタグ確定を再実行します）" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,8" />
                                             <Grid Margin="0,0,0,8">
@@ -186,7 +186,7 @@
 
                                     <!-- Execution Logs -->
                                     <TextBlock Text="📝 実行ログ" Style="{StaticResource FieldLabelStyle}" />
-                                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Background="#FFFFFF" Padding="8" MinHeight="140">
+                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource SubtleSurfaceBrush}" Padding="8" MinHeight="140">
                                         <ItemsControl ItemsSource="{Binding SelectedScheduleJobLogs}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
@@ -223,25 +223,25 @@
                                     <TextBlock Text="📚 投稿済み記事台帳" Style="{StaticResource SectionTitleStyle}" Margin="4,0,0,0" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <TextBlock Text="公開成功時に自動登録されます（タイトル・要約・タグ・投稿日時・URLのみ保持。本文・画像は保持しません）。"
-                                           FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="4,0,4,6" />
+                                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="4,0,4,6" />
                                 <TextBox Text="{Binding PublishedSearchQuery, UpdateSourceTrigger=PropertyChanged}"
                                          ToolTip="タイトル・要約・タグ・URLで検索" />
                             </StackPanel>
 
                             <ListBox ItemsSource="{Binding FilteredPublishedRecords}"
                                      SelectedItem="{Binding SelectedPublishedRecord, Mode=TwoWay}"
+                                     ItemContainerStyle="{StaticResource CardListBoxItemStyle}"
                                      BorderThickness="0"
                                      Background="Transparent"
-                                     HorizontalContentAlignment="Stretch">
+                                     HorizontalContentAlignment="Stretch"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="9,8" Margin="0,0,0,6" Background="#FFFFFF">
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding PublishedAt, StringFormat='投稿日時: yyyy/MM/dd HH:mm'}" FontSize="10.5" Foreground="{StaticResource AccentBrush}" Margin="0,3,0,0" />
-                                                <TextBlock Text="{Binding TagsText}" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                                            </StackPanel>
-                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding PublishedAt, StringFormat='投稿日時: yyyy/MM/dd HH:mm'}" FontSize="10.5" Foreground="{DynamicResource AccentBrush}" Margin="0,3,0,0" />
+                                            <TextBlock Text="{Binding TagsText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                        </StackPanel>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
@@ -254,7 +254,7 @@
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                         Visibility="{Binding HasSelectedPublishedRecord, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
                                 <TextBlock Text="📚 投稿済み記事台帳はまだ空です" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,6" />
-                                <TextBlock Text="公開投稿の成功時に自動登録されるほか、左上の「＋ 手動追加」から過去記事を登録できます。" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                                <TextBlock Text="公開投稿の成功時に自動登録されるほか、左上の「＋ 手動追加」から過去記事を登録できます。" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" />
                             </StackPanel>
 
                             <ScrollViewer VerticalScrollBarVisibility="Auto"
