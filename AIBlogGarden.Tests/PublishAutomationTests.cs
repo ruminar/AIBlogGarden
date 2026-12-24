@@ -741,6 +741,15 @@ public sealed class PublishAutomationTests : IDisposable
         Assert.Equal("投稿準備完了", art.StatusDisplayName);
     }
 
+    [Fact]
+    public void ExtractNoteKeyFromUrl_ParsesPublishEditAndPublicNoteUrls()
+    {
+        Assert.Equal("nd8b0db19a6be", WebView2NoteBrowserAutomation.ExtractNoteKeyFromUrl("https://editor.note.com/notes/nd8b0db19a6be/publish/"));
+        Assert.Equal("nd8b0db19a6be", WebView2NoteBrowserAutomation.ExtractNoteKeyFromUrl("https://editor.note.com/notes/nd8b0db19a6be/edit/"));
+        Assert.Equal("n67d15e7da1da", WebView2NoteBrowserAutomation.ExtractNoteKeyFromUrl("https://note.com/ruminar/n/n67d15e7da1da"));
+        Assert.Null(WebView2NoteBrowserAutomation.ExtractNoteKeyFromUrl("https://note.com/notes"));
+    }
+
     private (PortablePathService Paths, ArticleMarkdownService Markdown, WorkspaceRepository Repo) CreateWorkspace(string name)
     {
         var dir = Path.Combine(_tempRoot, name);

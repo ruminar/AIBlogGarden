@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows;
 using AIBlogGarden.Infrastructure;
 using AIBlogGarden.Models;
@@ -1110,7 +1111,11 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation, IDis
             }
 
             var prePublishUrl = core.Source;
-            beforeSubmitCommit(prePublishUrl);
+            var noteKey = ExtractNoteKeyFromUrl(prePublishUrl);
+            var cleanDraftEditUrl = !string.IsNullOrWhiteSpace(noteKey)
+                ? $"https://editor.note.com/notes/{noteKey}/edit/"
+                : prePublishUrl;
+            beforeSubmitCommit(cleanDraftEditUrl);
 
             await core.ExecuteScriptAsync("""
 (() => {
@@ -1120,18 +1125,25 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation, IDis
 })()
 """);
 
-            for (int i = 0; i < 60; i++)
+            // Phase 1: Wait briefly (up to 4s) for direct browser redirect to https://note.com/<user>/n/<noteKey>
+            var noteKeyJson = JsonSerializer.Serialize(noteKey ?? string.Empty);
+            for (int i = 0; i < 8; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 await Task.Delay(500, ct);
-                var pubJson = await core.ExecuteScriptAsync("""
+                var pubJson = await core.ExecuteScriptAsync($$"""
 (() => {
   const url = location.href || '';
-  const isPublishedUrl = /^https:\/\/note\.com\/[^\/]+\/n\/n[a-zA-Z0-9]+/.test(url);
-  const articleLink = document.querySelector('a[href*="/n/n"]');
+  const key = {{noteKeyJson}};
+  const isPublishedUrl = key
+    ? (new RegExp('^https://note\\.com/[^/]+/n/' + key + '([/?#]|$)', 'i')).test(url)
+    : /^https:\/\/note\.com\/(?!info\/)[^\/]+\/n\/n[a-zA-Z0-9]+/.test(url);
+  const articleLink = key
+    ? document.querySelector('a[href*="/n/' + key + '"]')
+    : null;
   const extractedUrl = isPublishedUrl ? url : (articleLink ? articleLink.href : '');
   const bodyText = document.body ? (document.body.innerText || '') : '';
-  const hasDoneText = /公開しました|投稿しました|記事を公開/.test(bodyText);
+  const hasDoneText = /公開しました|投稿しました|記事を公開しました/.test(bodyText);
   return JSON.stringify({ url, extractedUrl, isPublishedUrl, hasDoneText });
 })()
 """);
@@ -1144,10 +1156,44 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation, IDis
                         Confirmed = true,
                         TagsVerifiedOnNote = true,
                         VerifiedTags = verifiedTags.Count > 0 ? verifiedTags : resolvedTags.ToList(),
-                        NoteDraftUrl = prePublishUrl,
+                        NoteDraftUrl = cleanDraftEditUrl,
                         PublishedNoteUrl = finalUrl,
                         Summary = $"noteへの公開投稿が完了しました ({finalUrl})。"
                     };
+                }
+            }
+
+            // Phase 2: Authoritative server-side verification via https://note.com/api/v3/notes/<noteKey>.
+            // In WebView2, editor.note.com/notes/<key>/publish/ often stays on /publish/ even after
+            // note's backend completes publication, so querying the note status API on https://note.com
+            // confirms publication reliably and returns the canonical note_url.
+            if (!string.IsNullOrWhiteSpace(noteKey))
+            {
+                await NavigateAndWaitAsync(core, "https://note.com/notes", 20000, ct);
+                await Task.Delay(600, ct);
+
+                for (int attempt = 0; attempt < 10; attempt++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var apiStatus = await QueryNotePublishStatusApiAsync(core, noteKey, ct);
+                    if (apiStatus is not null &&
+                        string.Equals(apiStatus.Status, "published", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var finalUrl = !string.IsNullOrWhiteSpace(apiStatus.NoteUrl)
+                            ? apiStatus.NoteUrl
+                            : $"https://note.com/n/{noteKey}";
+                        return new NotePublishSubmitOutcome
+                        {
+                            Confirmed = true,
+                            TagsVerifiedOnNote = true,
+                            VerifiedTags = verifiedTags.Count > 0 ? verifiedTags : resolvedTags.ToList(),
+                            NoteDraftUrl = cleanDraftEditUrl,
+                            PublishedNoteUrl = finalUrl,
+                            Summary = $"noteへの公開投稿が完了しました ({finalUrl})。"
+                        };
+                    }
+
+                    await Task.Delay(2000, ct);
                 }
             }
 
@@ -1155,10 +1201,61 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation, IDis
             {
                 Confirmed = false,
                 ResultUncertain = true,
-                NoteDraftUrl = prePublishUrl,
+                NoteDraftUrl = cleanDraftEditUrl,
                 Summary = "「投稿する」ボタン押下後に公開完了を確認できませんでした。二重投稿防止のためロックしました。noteの公開記事・下書き一覧を確認してください。"
             };
         }, ct);
+    }
+
+    public static string? ExtractNoteKeyFromUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return null;
+        }
+
+        var match = Regex.Match(url, @"/(?:notes|n)/(n[a-zA-Z0-9]+)(?:[/?#]|$)", RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    private static async Task<NoteApiStatusDto?> QueryNotePublishStatusApiAsync(CoreWebView2 core, string noteKey, CancellationToken ct)
+    {
+        var keyJson = JsonSerializer.Serialize(noteKey);
+        await core.ExecuteScriptAsync($$"""
+(() => {
+  window.__aiblog_pubchk = null;
+  (async () => {
+    try {
+      const resp = await fetch('/api/v3/notes/' + encodeURIComponent({{keyJson}}), { credentials: 'include' });
+      if (!resp.ok) {
+        window.__aiblog_pubchk = JSON.stringify({ status: '', noteUrl: '' });
+        return;
+      }
+      const json = await resp.json();
+      const d = json && (json.data || json);
+      window.__aiblog_pubchk = JSON.stringify({
+        status: d && d.status ? String(d.status) : '',
+        noteUrl: d && d.note_url ? String(d.note_url) : ''
+      });
+    } catch (e) {
+      window.__aiblog_pubchk = JSON.stringify({ status: '', noteUrl: '' });
+    }
+  })();
+})()
+""");
+
+        for (int i = 0; i < 20; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            await Task.Delay(200, ct);
+            var poll = await core.ExecuteScriptAsync("window.__aiblog_pubchk");
+            if (!string.IsNullOrWhiteSpace(poll) && poll != "null")
+            {
+                return ParseScriptJson<NoteApiStatusDto>(poll);
+            }
+        }
+
+        return null;
     }
 
     private static async Task<int> GetInlineImageCountAsync(CoreWebView2 core)
@@ -1234,5 +1331,11 @@ public sealed class WebView2NoteBrowserAutomation : INoteBrowserAutomation, IDis
         public string ExtractedUrl { get; set; } = string.Empty;
         public bool IsPublishedUrl { get; set; }
         public bool HasDoneText { get; set; }
+    }
+
+    private sealed class NoteApiStatusDto
+    {
+        public string Status { get; set; } = string.Empty;
+        public string NoteUrl { get; set; } = string.Empty;
     }
 }
